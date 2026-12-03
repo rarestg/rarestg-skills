@@ -1,19 +1,7 @@
 # JavaScript/TypeScript: Biome + tsc + optional Knip + lefthook
 
-Use the project's existing package manager. The examples below use `npm`;
-substitute `pnpm`, `yarn`, or `bun` when the repo already uses that tool. Do not
-create a second lockfile.
-
-Examples use `npm`. Substitute consistently:
-
-- Install dev dependencies with `npm install --save-dev X`, `pnpm add -D X`,
-  `yarn add -D X`, or `bun add -d X`.
-- Scaffold config with `npm init @tool/config`, `pnpm create @tool/config`,
-  `yarn create @tool/config`, or `bun create @tool/config`.
-- Run scripts with `npm run check`, `pnpm run check`, `yarn check`, or
-  `bun run check`.
-- Execute package binaries with `npx tool`, `pnpm exec tool`, `yarn exec tool`,
-  or `bunx tool`.
+Examples use `npm`. Use the detected package manager's install, exec, and run
+equivalents in commands, package scripts, hooks, and CI.
 
 ## Biome
 
@@ -29,30 +17,17 @@ npx biome init
 
 ### Configure Biome
 
-Edit `biome.json` (created by `biome init`). Prefer the installed package schema
-so the editor schema follows the pinned package version:
+Start from the `biome.json` that `biome init` writes for the installed version,
+then change these keys (merge into the generated file rather than pasting over
+it):
 
 ```json
 {
-  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
-  "vcs": {
-    "enabled": true,
-    "clientKind": "git",
-    "useIgnoreFile": true
-  },
-  "files": {
-    "ignoreUnknown": true
-  },
-  "formatter": {
-    "enabled": true,
-    "indentStyle": "space",
-    "indentWidth": 2,
-    "lineWidth": 100
-  },
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": { "ignoreUnknown": true },
+  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
   "linter": {
-    "enabled": true,
     "rules": {
-      "recommended": true,
       "complexity": {
         "noUselessFragments": "warn",
         "noUselessTypeConstraint": "error"
@@ -67,20 +42,13 @@ so the editor schema follows the pinned package version:
         "useImportType": "error"
       }
     }
-  },
-  "assist": {
-    "enabled": true,
-    "actions": {
-      "source": {
-        "organizeImports": "on"
-      }
-    }
   }
 }
 ```
 
-Biome v2 moved import organization from top-level `organizeImports` to
-`assist.actions.source.organizeImports`.
+Keep the generated `linter.rules.preset` (current Biome, 2.6, deprecates the older
+`"recommended": true` in favor of `"preset": "recommended"`) and `assist.actions.source.organizeImports`. If
+Biome reports deprecated config keys, run `npx biome migrate --write`.
 
 ### Use Biome
 
@@ -113,9 +81,6 @@ For new TypeScript projects, enable strict mode:
   }
 }
 ```
-
-For existing projects, tighten strictness incrementally instead of creating a
-large unrelated error baseline.
 
 ## Knip
 
@@ -183,9 +148,6 @@ exist, include them in `check`:
 }
 ```
 
-Use the detected package manager's script runner in package scripts, examples,
-and CI.
-
 ## Lefthook
 
 Lefthook runs checks automatically before each commit.
@@ -213,8 +175,6 @@ pre-commit:
       stage_fixed: true
 ```
 
-Use the detected runner equivalent if the repo does not use npm.
-
 Use pre-push for slower full-project checks when desired:
 
 ```yaml
@@ -223,13 +183,6 @@ pre-push:
     check:
       run: npm run check
 ```
-
-### Notes
-
-- `parallel: true` opts in to parallel command execution.
-- `stage_fixed: true` re-stages files fixed by the hook.
-- Type checking runs on the full project, so it is usually better in CI or
-  pre-push than in pre-commit.
 
 ## CI
 
@@ -248,38 +201,5 @@ npx knip
 npm test
 ```
 
-Run only commands that exist; include the project test command when tests exist.
-Use the current `actions/checkout` and `actions/setup-node` major versions when
-adding GitHub Actions, and enable package-manager cache only for the detected
-package manager.
-
-## Full setup sequence
-
-For a new JS/TS project, run these in order:
-
-```bash
-# 1. Biome
-npm install --save-dev --save-exact @biomejs/biome
-npx biome init
-# Edit biome.json with the config above.
-
-# 2. TypeScript, if applicable
-npm install --save-dev typescript
-
-# 3. Knip, if useful for the project shape
-npm init @knip/config
-
-# 4. Lefthook
-npm install --save-dev lefthook
-npx lefthook install
-# Create lefthook.yml with the config above.
-
-# 5. Add scripts to package.json
-# format, lint, check, check:fix; typecheck/unused/test when relevant.
-
-# 6. Run everything once to establish the baseline
-npx biome check . --write
-npx tsc --noEmit
-npx knip
-npm test
-```
+Run only commands that exist. In GitHub Actions, enable `setup-node`'s
+package-manager cache only for the detected package manager.

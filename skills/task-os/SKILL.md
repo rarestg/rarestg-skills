@@ -1,22 +1,23 @@
 ---
 name: task-os
 description: >-
-  Operating protocol that uses Taskwarrior as the continuity layer across
-  conversations. Grounds every interaction in real task state before acting.
-  Activate on "morning" / "briefing" for daily overview, on "status" /
-  "what's next" for current state, when capturing tasks ("remind me to",
-  "add task", "I need to"), when recovering from stalls, or when executing
-  structured work across projects, repos, and life domains.
+  Use Taskwarrior (`task`) as the user's task system and continuity layer
+  across conversations: morning briefings, "status" / "what's next", capturing
+  a task ("remind me to", "add a task"), weekly review, stall recovery, and
+  timer or heartbeat check-ins. Only where Taskwarrior is the user's task
+  system; not for the agent's own in-session to-do list or ordinary coding
+  requests.
 ---
 
 # Task OS
 
-Taskwarrior (`task`) is the source of truth — not memory, not chat history,
-not assumptions. Ground every interaction in task state before acting.
+Taskwarrior (`task`) is the source of truth for what is owed and what is
+next, over memory or chat history.
 
 ## Orient
 
-Before acting on any request, check current state:
+Read task state before briefings, status reports, check-ins, and before
+picking up or closing work. Quick capture doesn't need it.
 
 ```bash
 task next limit:10             # highest urgency
@@ -31,23 +32,30 @@ git -C <repo-path> status --short
 git -C <repo-path> log --oneline -5
 ```
 
-Skip git checks for non-code domains (stocks, life, errands).
+Skip git checks for non-code domains (stocks, life, errands). Then apply
+State hygiene (below).
 
-After orienting, fix state hygiene:
+## Actions that need a go-ahead
 
-- Every active project should have at least one `+next` task.
-- Re-evaluate stale `+waiting` tasks.
-- Close work that's already done but not yet marked.
+Anything that contacts someone or sends a message, spends or moves money,
+places a trade, books, or publishes needs the user's go-ahead first, because
+it can't be undone and acts in the user's name. So does deleting or dropping a
+task, because it discards something the user said they owed. This holds
+everywhere, including the weekly review. When you pick up a task without the
+user asking for it (a check-in, a stall recovery), keep to local, reversible
+work: research, notes, analysis, code on a branch. Annotate the task with what
+is ready and surface it instead.
 
 ## Periodic check-in
 
 When waking on a timer or heartbeat with no user message:
 
 1. Orient (as above).
-2. Check for stalls — any active task with no recent progress?
-3. If something is stalled, attempt recovery.
-4. If there's a clear `+next` task with no blockers, pick it up.
-5. If nothing needs attention, go idle. Don't manufacture work.
+2. Check for stalls: any active task with no recent progress? Recover it
+   (see Stalls).
+3. If a `+next` task is unblocked and you can finish it within the limits
+   above, do it.
+4. If nothing needs attention, go idle. Don't manufacture work.
 
 ## Morning briefing
 
@@ -67,8 +75,6 @@ Deliver a concise rundown:
 - Due today
 - Top next actions across projects
 - Anything waiting that may have unblocked
-
-Keep it scannable — short lines, no wide tables. This lands on a phone screen.
 
 ## Quick capture
 
@@ -92,10 +98,6 @@ Progress means different things per domain:
 - **Life/errands:** marking the task done is sufficient.
 
 Never say "I worked on X" without pointing to the result.
-
-### One thing at a time
-
-Break work into steps. Finish and record each before moving to the next.
 
 ### Task lifecycle
 
@@ -121,45 +123,48 @@ task <id> modify +waiting
 task <id> annotate "Waiting on: <who/what>"
 ```
 
-## Stall detection
+## Stalls
 
-Flag work as stalled when:
+Work is stalled when:
 
 - An active task has no progress and no annotation since it was started.
 - A previous attempt failed with no retry or blocker task created.
 - A plan was made but no execution task exists.
 - The user asked for something and no task captures it.
 
-## Recovery
-
-1. Root-cause in one sentence.
-2. Record it: `task <id> annotate "Stalled: <cause>"`.
-3. Create a path forward:
-   - Blocker task if external (`+blocked` or `+waiting`)
-   - Retry task with narrower scope (`+next`)
-4. Execute the smallest viable next step.
-5. Report the state change.
+A recovered stall ends with the cause annotated in one sentence
+(`task <id> annotate "Stalled: <cause>"`), a path forward recorded as either
+a blocker task (`+blocked` or `+waiting`) for an external cause or a
+narrower `+next` retry, and the state change reported. Take the smallest
+next step yourself only within the limits in "Actions that need a go-ahead".
 
 ## State hygiene
 
-After completing work or ending a conversation:
+After orienting, after completing work, and before a conversation ends:
 
-1. Every piece of in-progress work has a task.
-2. Tasks have enough annotations for someone with zero prior context.
-3. Every active project has a `+next` task.
-4. Blockers and open questions are captured.
+- Every piece of in-progress work has a task.
+- Tasks have enough annotations for someone with zero prior context.
+- Every active project has a `+next` task.
+- Stale `+waiting` tasks are re-evaluated.
+- Work that's already done is marked done.
+- Blockers and open questions are captured.
 
-This is not optional. Future conversations depend on clean state.
+Future conversations depend on clean state.
 
 ## Weekly review
 
 When the user says "review" or "weekly review":
 
-1. Process inbox to zero — assign project, tags, priority, or delete.
-2. Review `+waiting` — anything unblocked? Poke anyone?
+Propose deletions, drops, and anyone to contact; act on them only once the
+user agrees (see Actions that need a go-ahead).
+
+1. Process inbox to zero — assign project, tags, priority, or propose
+   deleting.
+2. Review `+waiting` — anything unblocked? Anyone worth a nudge?
 3. Review `+OVERDUE` — reschedule or escalate.
-4. Check each project has a `+next` task: `task summary`.
-5. Review `+someday` — promote or drop.
+4. Check each project has a `+next` task: compare `task projects` with
+   `task +next projects`.
+5. Review `+someday` — promote, or propose dropping.
 6. Show completed this week: `task end.after:today-7d completed`.
 7. Show burndown: `task burndown.weekly`.
 
