@@ -1,134 +1,252 @@
 ---
 name: coding-agent
 description: >-
-  Orchestrate Codex CLI and Claude Code as background assistants via tmux.
-  Use when you want to delegate research, reviews, implementation, or parallel
-  work to another coding agent.
+  Delegate work headlessly to another coding agent: Codex (`codex exec`),
+  Claude Code (`claude -p`), or Antigravity (`agy`). Use for second-opinion
+  reviews, brainstorms, research, implementation, or parallel work, and for
+  resuming the same agent thread across follow-ups.
 allowed-tools: Bash, Read
 argument-hint: '<task description>'
 ---
 
 # Coding Agent
 
-Spawn a background agent when work can be done independently. For parallel write
-tasks, use separate git worktrees or directories.
+Run another agent non-interactively: one prompt in, one answer out, and one
+thread per task that you resume by explicit ID. Use the agent the user asked
+for. Parallel writers need separate checkouts or git worktrees.
 
-## Tmux Loop
+Scale it to the task: skip delegation for trivial work unless asked; for medium
+work, get a change review; for complex work, brainstorm before the plan, then
+review the plan and the change, all on one resumed thread. If another agent
+assigned you this work, call other agents only when your brief says you may.
 
-Use `remain-on-exit on` so finished output stays capturable.
+## Brief
 
-```bash
-tmux new-session -d -s NAME -c DIR "COMMAND" \; set remain-on-exit on
-tmux capture-pane -t NAME -p -S -
-tmux display-message -t NAME -p '#{pane_dead}'          # 1 means exited
-tmux display-message -t NAME -p '#{pane_dead_status}'   # exit code
-tmux kill-session -t NAME
-```
+The delegate sees only the prompt and the repo, not your conversation, and it
+loads its own instructions and config (AGENTS.md, CLAUDE.md, settings). Put in
+the prompt:
 
-Poll one-shot agents with:
+- That it is delegated work running headless (no one can answer mid-run), who
+  gets the result, and whether it may spawn further agents.
+- Goal, trigger, relevant files, constraints, and expected output, framed as
+  context rather than conclusion. "No change needed" is a valid answer.
+- For review-only work: "Do not edit files." The full-access flags below let it.
+- Questions exec-style: numbered, with an explicit verdict ask, and an
+  invitation to verify claims against the repo. Separate verified from inferred.
+- That only its final message comes back: it must not finish until everything
+  it launched has returned, and while waiting it says only that it is waiting.
+- A fixed last line, such as `VERDICT: <one line>` or `DONE`. All three CLIs
+  report success on an interim "I'm checking first..." answer. A missing marker
+  means interim, blocked, or malformed output: read the answer, then resume
+  with "continue and deliver the verdict".
 
-```bash
-while [ "$(tmux display-message -t NAME -p '#{pane_dead}')" != "1" ]; do sleep 1; done
-```
+Sift a reviewer's feedback before acting on it or passing it on.
 
-Use descriptive session names like `codex-auth-review` or `claude-fix-78`.
-Capture output before killing sessions.
-
-## Codex CLI
-
-Use `codex exec` for one-message/one-response work. It requires a git repo
-unless `--skip-git-repo-check` is passed.
-
-```bash
-# Review/research, no writes
-tmux new-session -d -s codex-review -c ~/project \
-  "codex exec --sandbox read-only 'Review auth token flow'" \; set remain-on-exit on
-
-# Build/fix with workspace writes
-tmux new-session -d -s codex-fix -c ~/project \
-  "codex exec --sandbox workspace-write 'Fix the failing auth tests'" \; set remain-on-exit on
-
-# Capture thread ID from JSON, then resume that exact thread one turn at a time
-tmux new-session -d -s codex-thread -c ~/project \
-  "codex exec --json --sandbox read-only 'Review auth token flow' > /tmp/codex-thread.jsonl" \; set remain-on-exit on
-while [ "$(tmux display-message -t codex-thread -p '#{pane_dead}')" != "1" ]; do sleep 1; done
-THREAD_ID=$(jq -r 'select(.type=="thread.started") | .thread_id' /tmp/codex-thread.jsonl | tail -1)
-tmux new-session -d -s codex-followup -c ~/project \
-  "codex exec --json --sandbox read-only resume $THREAD_ID 'Now focus on refresh-token expiry' > /tmp/codex-thread-2.jsonl" \; set remain-on-exit on
-```
-
-Put global flags such as `--json`, `--sandbox`, and `-o` before the `resume`
-subcommand. `-` reads prompts from stdin for both initial and resumed turns; `-o`
-writes the final assistant message while `--json` still streams JSONL to stdout.
-
-Avoid `codex exec resume --last` in agent orchestration; it picks the most
-recently active exec thread for the current directory, which is ambiguous with
-parallel agents. Always resume by explicit `THREAD_ID`. `--all` widens lookup
-across directories and is worse for isolation.
-
-Useful flags: `--sandbox read-only|workspace-write|danger-full-access`,
-`--yolo`, `--model`, `--json`, `-o <path>`, `--add-dir <path>`,
-`--output-schema <path>`, `--skip-git-repo-check`.
-
-## Claude Code
-
-Use `claude -p` for one-shot non-interactive runs. By default it loads normal
-Claude Code context; add `--bare` for deterministic scripts that should skip
-auto-discovery of CLAUDE.md, hooks, skill/plugin discovery, MCP, and auto memory.
-Explicit flags and `/skill-name` still work.
-Bare mode also skips OAuth/keychain auth; pass explicit provider auth such as
-`ANTHROPIC_API_KEY` or `apiKeyHelper`.
-
-Prefer quoted comma lists for tools:
+## Common Shape
 
 ```bash
-claude -p "Fix the bug" --allowedTools "Bash,Read,Edit"
-claude -p "Review this diff" --tools "Read,Bash" --allowedTools "Read"
+# template: the per-CLI sections below fill in the agent command
+d=$(mktemp -d) && echo "d=$d"   # record it: shell vars don't survive tool calls
+cat > "$d/prompt.md" <<'EOF'
+<the brief>
+EOF
+cd /path/to/stable/checkout && pwd   # cwd is what the agent sees
+rm -f "$d/out.md" "$d/turns.jsonl" "$d/err.log"   # before EVERY call
+timeout 1800 <agent command> < "$d/prompt.md" > "$d/turns.jsonl" 2> "$d/err.log"
 ```
 
-`--tools` restricts available tools. `--allowedTools` only auto-approves tool
-use; it does not hide tools. For shell command scoping, use permission rules such
-as `--allowedTools "Bash(git diff *),Bash(git status *),Read"`.
-If Bash is disabled, provide exact file paths or enable separate search/listing
-tools; `Read` alone does not list directories.
+- Size the `timeout` to your harness (see Waiting).
+- Prompt from a file on stdin: no argv quoting, no stdin hang.
+- Keep stderr in its own file; mixed into JSON it breaks `jq`.
+- `rm -f` old outputs before every call, initial and resume alike: a stale
+  answer reads as a fresh one.
+- Use a stable directory, never an auto-cleaned agent worktree; resume from the
+  same directory.
+- After every call, finished or expired, append the thread ID to `$d/ids` (only
+  if non-empty) and restore `d` and the ID by value in later shell calls. If a
+  call died before any ID appeared, check for partial edits, then start fresh.
+  Resume by that ID only. Never `--last`, `--continue` or `-c`: "most
+  recent" is ambiguous with parallel agents. Don't resume one ID from two
+  processes at once; fork it.
+- Don't use `--ephemeral` (Codex) or `--no-session-persistence` (Claude) on a
+  multi-turn task; they make the run unresumable.
+- `timeout` is GNU coreutils. On stock macOS use `gtimeout`
+  (`brew install coreutils`) or `perl -e 'alarm shift; exec @ARGV' 1800 cmd`
+  (expiry exit 142). Exit 124 or 142 (the timeout fired) or 143 (the harness killed the call) means the window expired, not that the
+  agent failed: the thread and its edits survive, so resume it.
+- Kill anything the agent or you started (dev servers especially) when done.
+
+Permissions: the examples use full access because the sandboxed failure is
+silent. Codex in a restricted environment reviews from priors and still
+claims "verified"; Claude reports `is_error: false` with tools denied; Antigravity
+soft-denies, exits 0, and notes it only on stderr. Use full access only in a
+trusted repo and environment. If you opt into a sandbox, the success check
+must catch those signals.
+
+## Waiting
+
+A review takes 5–30 minutes. Claude's JSON and agy's `json` output stay silent
+until the end; silence is not a hang. Never detach (`nohup`, `setsid`, `&` and then ending the turn): a
+detached process can be reaped and its completion never reported. Don't poll
+or nudge for reassurance; an expired window is not a failure.
+
+### If You Are Claude Code
+
+- **Main interactive session:** run the call with Bash `run_in_background`,
+  wrapped in `timeout 1800`. Completion re-invokes you; don't sleep-poll. On
+  wake: an answer means done, exit 124 means the window expired (resume the
+  thread), and anything else means read `err.log`.
+- **Subagent:** run in the foreground. Set the Bash tool's `timeout` to its
+  maximum, 600000 ms (10 minutes; the default is about 2), and put an inner
+  `timeout 590` on the command. Background tasks in a subagent can be reaped
+  when it yields, and their completion wakes can be lost. On expiry, resume the
+  same thread in a fresh foreground call ("continue and deliver the verdict");
+  each call buys another 10 minutes.
+- **Headless (`claude -p`):** prefer the foreground, as in a subagent. In
+  2.1.335, print mode stays open while your background tasks and subagents run
+  and re-invokes you as each finishes, but only your last turn's text is
+  returned, so say only that you're waiting until everything is back. It stops
+  waiting on subagents after 10 idle minutes (see the Claude section). Some
+  older builds killed background tasks at turn end.
+
+### If You Are Codex
+
+- Start the call with `exec_command` in the foreground with the longest yield
+  window it allows. The delegate's `timeout` is its own deadline (for example
+  `timeout 1800`), independent of the yield window.
+- If the call yields a handle for a still-running process (labeled
+  `session_id`; that is not the delegate's thread ID), keep waiting on it with
+  `write_stdin` and empty input, using the longest window each time, until the
+  process exits. A yield is
+  not a timeout: don't resume while the process is alive, and don't start an
+  untracked background process.
+- Resume only after the process has exited: your `timeout` fired (exit 124),
+  or the harness killed it.
+- Each shell call starts fresh: `cd`, variables, and `set` options don't carry
+  over. Waits on your own subagents cap at about 60 seconds; wait again.
+
+## At a Glance
+
+|              | Codex                        | Claude Code                      | Antigravity                           |
+| ------------ | ---------------------------- | -------------------------------- | ------------------------------------- |
+| Prompt stdin | `codex exec … - < f`         | `claude -p … < f`                | `agy … < f` with **no** `-p`          |
+| Thread ID    | `thread.started`, early      | you mint it before the run       | first `stream-json` line, early       |
+| Resume       | `codex exec … resume "$TID"` | `--resume "$SID"`                | `--conversation "$CID"`               |
+| Full access  | `--yolo`                     | `--dangerously-skip-permissions` | `--dangerously-skip-permissions`      |
+| Success      | `out.md` + clean `err.log`   | `is_error`, `permission_denials` | `status`, stderr soft-deny notices    |
+| Time limit   | wrap in `timeout`            | wrap in `timeout`                | `--print-timeout` (+ outer `timeout`) |
+
+## Codex: `codex exec`
 
 ```bash
-# One-shot
-tmux new-session -d -s claude-review -c ~/project \
-  "claude -p 'Review auth token flow'" \; set remain-on-exit on
+timeout 1800 codex exec --yolo \
+  -c 'model_reasoning_effort="high"' -c 'service_tier="fast"' \
+  --json -o "$d/out.md" - < "$d/prompt.md" > "$d/turns.jsonl" 2> "$d/err.log"
+rc=$?; echo "exit=$rc"
+TID=$(grep '^{' "$d/turns.jsonl" | jq -r 'select(.type=="thread.started").thread_id' | tail -1)
+[ -n "$TID" ] && echo "TID=$TID" >> "$d/ids"
+grep '^{' "$d/turns.jsonl" | jq -c 'select(.item.type? == "error" or .type == "turn.failed")'
+[ "$rc" -eq 0 ] && [ -s "$d/out.md" ] && cat "$d/out.md"
 
-# Deterministic scripted run
-tmux new-session -d -s claude-script -c ~/project \
-  "claude --bare -p 'Summarize src/auth.py' --allowedTools 'Read'" \; set remain-on-exit on
-
-# Capture session ID for a same-thread follow-up
-tmux new-session -d -s claude-thread -c ~/project \
-  "claude -p 'Review auth token flow' --output-format json > /tmp/claude-thread.json" \; set remain-on-exit on
-while [ "$(tmux display-message -t claude-thread -p '#{pane_dead}')" != "1" ]; do sleep 1; done
-SESSION_ID=$(jq -r '.session_id' /tmp/claude-thread.json)
-tmux new-session -d -s claude-thread-2 -c ~/project \
-  "claude -p 'Now focus on refresh-token expiry' --resume '$SESSION_ID'" \; set remain-on-exit on
+# follow-up: rm -f the three files, then the same flags with `resume` before the prompt:
+# … codex exec --yolo -m … -c … --json -o "$d/out.md" resume "$TID" - < "$d/next.md" …
 ```
 
-For parallel Claude agents, do not use `--continue`; it resumes the most recent
-conversation in the current directory. Do not resume the same `SESSION_ID` in two
-processes at once, because messages interleave into one transcript. Start one
-session per agent, or fork first:
+Model, reasoning effort, and speed, set on every call (resume included) so
+the run doesn't depend on the caller's `~/.codex/config.toml`:
+
+- Leave the model to the CLI default; add `-m MODEL` only when the user names
+  one.
+- `-c 'model_reasoning_effort="high"'` sets reasoning: `low`, `medium`, `high`,
+  or `xhigh`. An unknown value silently falls back to `medium`.
+- `-c 'service_tier="fast"'` runs on the Fast tier (sent to the API as
+  `priority`); `-c 'service_tier="default"'` runs at normal speed. Omit it and
+  the config file decides. An unknown tier is dropped, with an `error` item in
+  the `--json` stream; the run still goes ahead.
+
+- The final answer lands in `-o`; `--json` streams events as they happen, with
+  the thread ID first. `grep '^{'` before parsing in case anything else got in.
+- `--yolo` is an undocumented alias of
+  `--dangerously-bypass-approvals-and-sandbox`; spell that out if `--yolo` stops
+  working. Opt-in sandbox: `--sandbox read-only|workspace-write`, placed
+  before `resume` (`resume` rejects it after).
+- Needs a git repo or `--skip-git-repo-check`. `-C DIR` sets the working root.
+- With the prompt in argv instead, end with `</dev/null`: Codex waits on an
+  attached stdin and appends it to the prompt.
+- Codex can hang after writing its answer (a child process stays alive). The
+  `timeout` handles that; a non-empty `out.md` is the answer.
+- `ENOENT` or "failed to create unified exec process" in `err.log` means it
+  couldn't run commands: distrust any "verified" claim.
+- `codex exec fork "$TID"` branches a thread for a parallel agent.
+
+## Claude Code: `claude -p`
 
 ```bash
-claude -p "Branch this thread for agent A" --resume "$SESSION_ID" --fork-session --output-format json
+SID=$(uuidgen) && echo "SID=$SID" >> "$d/ids"   # mint fresh right before the first call
+CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=1800000 \
+timeout 1800 claude -p --session-id "$SID" --model opus --effort high \
+  --dangerously-skip-permissions --output-format json \
+  < "$d/prompt.md" > "$d/out.json" 2> "$d/err.log"
+jq -e '.is_error == false and ((.permission_denials // []) | length == 0)
+  and ((.subagent_stats.killed.system // 0) == 0)' "$d/out.json" > /dev/null \
+  && jq -r '.result' "$d/out.json"
+
+# follow-up: same command with --resume "$SID" in place of --session-id "$SID"
 ```
 
-Run `--resume "$SESSION_ID"` from the same directory or a git worktree of that
-repo.
+- Mint the session ID up front because the JSON, and any ID in it, arrives only
+  at the end; a run killed by `timeout` is still resumable. Never handwrite or
+  reuse an ID. If the first call says the ID exists, or `--resume` says
+  `No conversation found`, mint a new one and redo the first call.
+- Print mode stops waiting on the delegate's own subagents after 10 idle
+  minutes and still exits 0 with an interim result; the env var raises that
+  ceiling to 30. Keep it finite: `0` lets one hung subagent hold the run open
+  forever. If `killed.system` is nonzero or the result reads as unfinished,
+  resume the same session (`subagent_stats` resets on each resumed run).
+  Verified on 2.1.335; recheck after upgrades.
+- A nonzero exit may leave error JSON (read `subtype`, `errors`) or plain text
+  in `err.log`.
+- To branch a thread for a parallel agent: `--resume "$SID" --fork-session`
+  gives a new session ID.
+- Opt-in scoping: `--tools "Read,Grep,Glob"` limits which tools exist;
+  `--allowedTools "Read,Bash(git diff *)"` only auto-approves;
+  `--permission-mode acceptEdits`.
+- `--effort low|medium|high|xhigh|max` sets reasoning depth.
+- Avoid `--bare` unless the run uses `ANTHROPIC_API_KEY`, `apiKeyHelper`, or a
+  third-party provider: it never reads OAuth/keychain, and it skips CLAUDE.md,
+  hooks, and plugins.
 
-Useful flags: `--output-format json|stream-json`, `--append-system-prompt`,
-`--append-system-prompt-file`, `--model`, `--permission-mode acceptEdits|dontAsk`,
-`--no-session-persistence`, `--add-dir <path>`.
+## Antigravity: `agy`
 
-## Rules
+```bash
+timeout 1800 agy --output-format stream-json --dangerously-skip-permissions \
+  < "$d/prompt.md" > "$d/turns.jsonl" 2> "$d/err.log"
+CID=$(head -1 "$d/turns.jsonl" | jq -r '.conversation_id') && echo "CID=$CID" >> "$d/ids"
+jq -e 'select(.event=="result").result.status == "SUCCESS"' "$d/turns.jsonl" > /dev/null \
+  && jq -r 'select(.event=="result").result.response' "$d/turns.jsonl"
+cat "$d/err.log"   # errors and soft-denied actions show up here
 
-1. Use the agent the user asked for.
-2. Keep agent prompts scoped: task, files/dirs, output path, constraints.
-3. Check exit status and read output before acting on an agent result.
-4. Kill tmux sessions after capturing what you need.
+# follow-up: rm -f the files, then
+timeout 1800 agy --output-format stream-json --dangerously-skip-permissions \
+  --conversation "$CID" < "$d/next.md" > "$d/turns.jsonl" 2> "$d/err.log"
+```
+
+- Always pass `--dangerously-skip-permissions`. Without it, headless `agy`
+  soft-denies anything that needs approval: the run still exits 0 and reports
+  `SUCCESS`, with the denial noted only on stderr.
+- `-p` takes the prompt as its value: `agy -p --output-format json` exits 2,
+  and `agy -p -` sends a literal "-". Read stdin by leaving `-p` out, or pass
+  `-p="$PROMPT"` (the `=` keeps a prompt that starts with `-` from reading as a
+  flag).
+- Prefer `stream-json`: its first line carries `conversation_id`, so a killed
+  run is resumable. `--output-format json` gives the ID only at the end.
+- Success is `status == "SUCCESS"`, exit 0, and no soft-deny notice on stderr.
+  `SUCCESS` can still be an interim answer; check the done marker.
+- `--print-timeout 25m` ends the run with exit 3, `status: "ERROR"`, and an
+  empty or partial response.
+- Headless uses cached credentials: log in once with interactive `agy`.
+  Without them it exits with `authentication required` rather than hanging.
+- Don't use `--mode plan` for review-only work; it returns an interim plan.
+  Say "do not edit files" in the prompt instead.
+- `--model SLUG` (list them with `agy models`; unknown names fail loudly) and
+  `--effort low|medium|high|xhigh|max`, depending on the model.
