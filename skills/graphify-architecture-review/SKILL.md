@@ -1,90 +1,100 @@
 ---
 name: graphify-architecture-review
 description: >-
-  Run reusable Graphify-led architecture analysis for codebases using semantic
-  graphs, optional subagent extraction, graph synthesis, source-search
-  validation, graph-shape review, and follow-up refactor planning. Use when
-  asked to analyze repo architecture, god nodes, surprising edges, topology,
-  module boundaries, or graph-derived cleanup/refactor opportunities.
+  Run a full Graphify-led architecture review of a codebase: build a semantic
+  graph, filter noise, validate graph claims against source, and turn the
+  strongest findings into refactor plans. Use when asked to review repo
+  architecture, god nodes, surprising edges, topology, module boundaries, or
+  graph-derived refactor opportunities. Not for ad hoc "where/how is X"
+  questions or for just building or querying a graph; Graphify's own skill
+  covers those.
 allowed-tools: Bash, Read, Glob, Grep, Write, Edit, Agent
 argument-hint: '<repo path or scoped subtree>'
 ---
 
 # Graphify-Led Architecture Review
 
-Use this skill to turn a codebase graph into source-validated architecture
-insights and concrete refactor plans.
+Turn a codebase graph into source-validated architecture findings and a small
+set of refactor plans. Graph output is a lead generator, not proof: every claim
+you keep has been checked against source.
 
-Read `references/SOP.md` before running the workflow. It is the detailed
-operating model for this skill.
+## Done when
 
-## Procedure
+- Every report finding (god nodes, surprising connections, hyperedges,
+  ambiguous edges, suggested questions, topology anomalies) has a verdict or an
+  explicit deferral.
+- High-value questions are source-validated.
+- Weak topology findings are downranked, or promoted with evidence.
+- The strongest opportunities are captured as plans, and no new
+  source-validated opportunity outranks the current plan set.
+- The quality gates below pass.
 
-1. Read repo guidance, architecture docs, planning docs, and search guidance.
-2. Record repo path, branch, commit SHA, date/time, Graphify version, included
-   paths, and excluded paths.
-3. Identify generated, vendor, asset, raw-log, build, and binary paths to
-   exclude or downrank.
-4. Ensure `graphify-out/` and `.graphify_*` are ignored unless the user wants
-   generated graph artifacts versioned.
-5. Run Graphify on the repo or scoped subtree.
-6. Generate and inspect `GRAPH_REPORT.md`, `graph.json`, and `graph.html`.
-7. Label communities in plain domain language.
-8. Filter or discount generic nodes before interpreting architecture.
-9. Package first-pass findings into concise review docs.
-10. Validate graph claims with source search and file reads.
-11. Dispatch investigation agents for god nodes, surprising edges, generated
-    questions, and topology anomalies when available.
-12. Dispatch synthesis agents to identify top refactor opportunities from the
-    curated docs when available.
-13. Write plans only for source-validated, high-leverage opportunities.
-14. Ask fresh agents to review plans before finalizing when available.
+## Evidence standard
 
-## Subagents
+A finding is source-validated only when it names the graph node, edge, or
+community evidence, the source file and symbol, current behavior, why the
+connection exists, a verdict, and an action.
 
-Use subagents or parallel investigators for extraction chunks, investigation,
-synthesis, and plan review when available. Give each one exact files or docs,
-one bounded question, and a required output shape.
+Verdicts: `good` (intentional architecture worth preserving), `neutral` (real,
+acceptable tradeoff), `bad` (drift, duplication, or misplaced policy),
+`artifact` (graph, extraction, test, or doc noise), `watchpoint` (not worth
+changing now; track if the area grows).
 
-Do not delegate final acceptance. Validate important conclusions locally against
-source.
+If graph and source disagree, trust source and mark the graph finding as an
+artifact or ambiguity. Treat topology as triage: don't infer architecture from
+visual position (HTML layout is physics-generated), filter `contains` edges and
+generic labels before judging boundaries, and check stragglers, bridge nodes,
+and community boundaries in source. Classify shape findings as real boundary,
+watchpoint, fixture noise, file-node artifact, generic-label artifact, or not
+actionable.
 
-## Noise Filtering
+## Build the graph
 
-Before judging god nodes, bridges, or topology, filter or discount generic
-labels such as:
+Read repo guidance and architecture docs first. Record the snapshot the
+findings belong to: repo path or subtree, branch, commit SHA, date, Graphify
+version (`graph.graphify_version` in `graph.json`), included and excluded
+paths, and whether tests, docs, archived plans, examples, and sample data are
+in the corpus.
 
-- `.new()`
-- `.default()`
-- `.drop()`
-- `.clone()`
-- `.from()`
-- `.into()`
+- Exclude generated, vendor, build, binary, and raw-log paths. Include tests by
+  default, but classify fixture hubs apart from product architecture. Include
+  historical docs only when they explain current architecture, labeled current,
+  deferred, archived, or tooling-only.
+- Build with Graphify's own entry point: its assistant skill (`/graphify <path>`
+  in Claude Code, `$graphify` in Codex) or, headless, `graphify extract <path>`
+  then `graphify cluster-only <path>` (extract alone writes only `graph.json`;
+  cluster-only adds `GRAPH_REPORT.md` and `graph.html`). Scope with
+  `.graphifyignore` or `--exclude` rather than hand-built extraction chunks.
+- Keep `graphify-out/` and `.graphify_*` ignored by git and by semantic search
+  unless the user wants the artifacts versioned.
+- Stop and report if the graph is empty or extraction reports failures for more
+  than half its units.
 
-Prefer normalization over deletion. Qualify methods by receiver/type when
-possible, remove unresolved generic nodes and incident inferred edges, preserve
-domain-specific short methods, and treat `main()`, `run()`, `.load()`,
-`.open()`, `.save()`, `.build()`, and `.parse()` as suspicious but not
-automatically noisy.
+## Filter noise before interpreting
 
-## Insight Extraction
+Use Graphify's filters first: `graphify god-nodes --exclude-hubs <percentile>`,
+`graphify cluster-only <path> --exclude-hubs <percentile>`, and
+`graphify query ... --no-tests --exclude '<regex>'`. When those aren't enough,
+filter a copy of `graph.json` and rerun `graphify cluster-only` on it with
+`--graph`.
 
-Process `GRAPH_REPORT.md` in this order:
+- Default noise: `.new()`, `.default()`, `.drop()`, `.clone()`, `.from()`,
+  `.into()`.
+- Suspicious but not automatically noise: `main()`, `run()`, `.load()`,
+  `.open()`, `.save()`, `.build()`, `.parse()`. They may be entrypoints or
+  domain methods, depending on receiver and repo shape.
+- Prefer normalizing to `Type::method()` or `receiver.method()` over deletion.
+  Remove unresolved generic nodes and their inferred call edges; keep short
+  domain-specific methods.
+- Don't drop tests wholesale. Downweight fixture hubs, generated DTO leaves,
+  file nodes, and setup helpers.
+- Record every filter rule in the review docs so readers know what signal was
+  removed.
 
-1. Corpus summary and graph size
-2. Community hubs and labels
-3. God nodes
-4. Surprising connections
-5. Hyperedges
-6. Ambiguous edges
-7. Knowledge gaps and thin communities
-8. Suggested questions
+## Investigate
 
-For each important finding, record graph evidence, source evidence, current
-behavior, why the connection exists, verdict, and recommended action. Use
-verdicts: `good`, `neutral`, `bad`, `artifact`, or `watchpoint`.
-
-Use Graphify for discovery:
+Work through every section of `GRAPH_REPORT.md` and label communities in plain
+domain language. Use Graphify for discovery:
 
 ```sh
 graphify explain "<node>" --graph graphify-out/graph.json
@@ -93,47 +103,58 @@ graphify query "<question>" --graph graphify-out/graph.json --budget 2000
 graphify query "<question>" --dfs --graph graphify-out/graph.json --budget 2000
 ```
 
-Use source search for proof. Rewrite graph output as observable source behavior
-and search the likely owner path before accepting a graph claim.
+Then rewrite each graph result as a behavioral source question ("where does
+this behavior happen, and which module owns it?") and search the likely owner
+path, with semantic search if available, otherwise `rg`. Open the source and
+tests before accepting an edge, and prefer scoped searches over repo-wide ones.
 
-## Output Artifacts
+Bounded questions (one god node, one surprising edge, one subsystem's
+generated questions, synthesis of top opportunities, review of one plan) can go
+to parallel investigators when you have them. Give each the exact files or
+docs, one question, and the required output shape. You keep final acceptance:
+you merge answers, discard claims that don't hold up in source, and decide
+which findings become plans.
 
-Create concise review docs using the repo's preferred docs location, or an
-ignored scratch folder until the user chooses a durable location:
+Where durable docs go and which plans to keep are minor calls: use the repo's
+docs location or an ignored scratch folder, say which, and continue. If another
+agent invoked you and a question would materially change the approach (scope,
+target subtree), stop and make it your final message: numbered questions with
+options and your recommendation, ending with a `QUESTIONS:` block. The invoker
+answers by resuming your thread. Only when nobody can answer, assume, continue,
+and flag the assumption in the result.
 
-- `index.md`
-- `overview.md`
-- `god-nodes.md`
-- `surprising-connections.md`
-- `question-answers.md`
-- `graph-shape-findings.md`
-- one refactor plan per validated opportunity
+## Outputs
 
-Keep generated graph artifacts uncommitted unless explicitly requested.
+A concise review corpus, started early and used as input for planning:
+`index.md`, `overview.md`, `god-nodes.md`, `surprising-connections.md`,
+`question-answers.md`, `graph-shape-findings.md`, and one refactor plan per
+source-validated opportunity. Use the repo's planning format if it has one.
 
-## Graph Shape
+Worth keeping: curated findings, decisions, plans, and graph-shape analysis
+that holds source-validated findings or watchpoints. Generated graph artifacts
+stay uncommitted unless the user asks. Commit only when the user asks or the
+repo's rules say so.
 
-Treat graph topology as triage, not proof. Do not trust visual position unless
-coordinates are persisted. Filter `contains` edges and generic labels first.
-Validate stragglers, bridge nodes, and community boundaries in source.
+Read [references/templates.md](references/templates.md) when writing the review
+docs, briefing investigators, or writing and reviewing plans.
 
-Classify topology findings as real boundary, watchpoint, fixture noise,
-file-node artifact, generic-label artifact, or not actionable.
+## Quality gates
 
-## Quality Gates
-
-- Graph has nonzero nodes and edges.
-- Expected output files exist.
-- Chunk failures are below threshold.
+- The graph has nonzero nodes and edges, and `graph.json`, `GRAPH_REPORT.md`,
+  and `graph.html` exist; extraction failures are under half; community labels
+  are readable.
 - Generated artifacts are ignored or intentionally versioned.
-- Strong claims have graph and source evidence.
-- Generic-node artifacts are filtered or explicitly classified.
-- Refactor plans include acceptance criteria and verification commands.
-- Tracked docs pass lint.
+- Every strong claim has graph and source evidence; every generic-node bridge is
+  filtered or classified; every surprising edge has a verdict; every generated
+  question has an answer or an explicit deferral; no topology claim rests on
+  visual layout alone.
+- Every plan has purpose, current state, problem, plan, acceptance, and
+  verification, plus a deletion or simplification test, and plan-review
+  feedback has been considered.
+- Tracked docs pass the repo's lint.
 
-## Stop Conditions
-
-Stop when graph findings are classified, high-value questions are
-source-validated, weak topology findings are downranked or promoted with
-evidence, strong opportunities are captured as plans, and no new validated
-opportunity outranks the current plan set.
+```sh
+jq -e '(.nodes | length) > 0 and (.links | length) > 0' graphify-out/graph.json
+test -s graphify-out/GRAPH_REPORT.md && test -s graphify-out/graph.html
+git check-ignore graphify-out/graph.json
+```

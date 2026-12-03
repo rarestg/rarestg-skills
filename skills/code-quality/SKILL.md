@@ -1,26 +1,37 @@
 ---
 name: code-quality
 description: >-
-  Set up formatting, linting, import sorting, type checking, tests, CI handoff,
-  and pre-commit hooks when scaffolding or starting a new project. Use this
-  skill whenever creating a new project, initializing a repo, scaffolding an
-  app, or when the user asks to add linting/formatting/testing to an existing
-  project. Triggers on: "new project", "scaffold", "init", "set up linting",
-  "add formatter", "add pre-commit hooks", "configure biome", "configure ruff",
-  "set up CI". The goal is to establish quality tooling from day one so issues
-  are caught incrementally, not in a painful bulk-fix later.
+  Set up or repair formatting, linting, import sorting, type checking, tests,
+  pre-commit hooks, and the CI check step. Use when scaffolding a project meant
+  to last, or when asked to add or fix quality tooling ("set up linting", "add
+  formatter", "pre-commit hooks", "configure biome/ruff", "add CI checks"). Not
+  for one-off scripts, fixing individual lint errors in an already-configured
+  repo, or deploy/release pipelines.
 ---
 
 # Code Quality Setup
 
-When starting or scaffolding a project, set up formatting, linting, import
-sorting, type checking, tests, and local hooks before writing much application
-code. This prevents the painful scenario of adding these tools later and facing
-thousands of lines of formatting changes in a single commit.
+Set up formatting, linting, import sorting, type checking, tests, and local
+hooks before much application code exists, so issues are caught one change at a
+time instead of in a bulk cleanup later.
 
-Keep this skill focused on local quality tooling and quality gates. Do not add
-deployment, preview environments, release automation, rollback flows, feature
-flags, or broader organization process here.
+Keep this skill to local quality tooling and quality gates. Deployment, preview
+environments, release automation, rollback flows, and feature flags belong to a
+CI/CD-specific workflow.
+
+## Done when
+
+1. Formatter, linter, tests, and type checker are installed and configured where
+   relevant.
+2. Import sorting is on (Ruff's `I` rules or Biome's `organizeImports`).
+3. The standard commands work for the repo shape: `format`, `lint`, `test`,
+   `typecheck` when relevant, `check`, and `check:fix`.
+4. Hooks are configured and run when requested (`pre-commit run --all-files`
+   or the runner equivalent, for example `npx lefthook run pre-commit`).
+5. CI runs the non-writing check command when CI is in scope.
+6. The baseline autofix is applied and `check` passes. Run `check` yourself
+   and quote the result; if a tool binary is missing, say which commands the
+   user still needs to run.
 
 ## Detect the ecosystem
 
@@ -33,11 +44,13 @@ Determine the project type from existing files or the scaffolding context:
 | `SKILL.md`, many `.md` files, marketplace/plugin metadata     | Documentation or skill repo                                  |
 | Multiple signals                                              | Monorepo or mixed repo - configure each ecosystem separately |
 
-Also check for existing quality tooling configs (`.eslintrc`, `.prettierrc`,
+Also check for existing quality tooling (`.eslintrc`, `.prettierrc`,
 `biome.json`, `[tool.black]` or `[tool.ruff]` in `pyproject.toml`,
-`.pre-commit-config.yaml`, `lefthook.yml`, `Makefile`, CI workflows). If present,
-preserve them. Only migrate to different tools if the user explicitly requests
-it.
+`.pre-commit-config.yaml`, `lefthook.yml`, `Makefile`, CI workflows). Keep
+what is there: migrate from ESLint/Prettier or Black to Biome/Ruff only when the
+user asks. Don't add a second tool for the same job (ESLint + Biome, Black +
+Ruff formatter, two hook managers) unless the project already does so on
+purpose.
 
 ## Detect package managers and runners
 
@@ -102,48 +115,24 @@ project scaffolding/setup, add a minimal workflow that runs lint, typecheck,
 tests, and build only when those commands exist. If the user asked only for
 local linting/formatting, mention CI as a follow-up instead of adding it
 automatically. For GitHub Actions, workflows live under `.github/workflows`;
-check the current official action versions before writing a new workflow.
+check the current official action versions (`actions/checkout`,
+`actions/setup-node`, `actions/setup-python`) before writing a new workflow.
 
 When CI fails, read the exact failing command and output, reproduce that command
 locally, fix the issue, and rerun the relevant check before claiming completion.
 
-Mention branch protection or required status checks as a follow-up when useful,
-but leave deploy pipelines, preview environments, and release automation to a
-CI/CD-specific workflow.
+Mention branch protection or required status checks as a follow-up when useful.
 
-## Workflow
+## Existing code
 
-1. Install and configure the tools for the detected ecosystem.
-2. Add hook infrastructure if appropriate (`lefthook` or `pre-commit`).
-3. Add or update CI when it is in scope so central checks run the non-writing
-   command.
-4. Run the full suite once to establish a clean baseline.
-5. Fix initial issues so the first "real" commit starts clean.
-6. Commit configuration and mechanical baseline changes separately when
-   practical.
-
-## When working on existing projects
-
-If a project already has code but no quality tooling:
-
-1. Add and configure the tools.
-2. Run the formatter first and commit the formatting changes separately with a
-   message like `chore: apply initial formatting`.
-3. Run the linter and fix issues separately: `chore: fix initial lint issues`.
-4. Wire up hooks and CI last so all future changes are checked.
-
-For existing projects, adopt strict type checking incrementally. Prefer a clean,
-useful baseline over flipping every strict option at once and generating
-hundreds of unrelated errors.
+Make the first formatter run a separate, mechanical change (its own commit if
+the user is committing) so review diffs stay readable. Fix lint findings after
+it, and wire hooks and CI last so they start green. Tighten strict lint rules
+and type checking incrementally rather than flipping every option at once and
+burying real errors under hundreds of unrelated ones.
 
 ## Guardrails
 
-- **Don't replace existing mature tooling.** If a project already uses
-  ESLint/Prettier, Black, or other established tools, keep them. Only migrate to
-  Biome/Ruff if the user explicitly asks.
-- **Don't create duplicate tooling.** Avoid ESLint + Biome, Black + Ruff
-  formatter, or multiple hook managers unless the project already uses them
-  intentionally.
 - **Don't broadly disable rules to force a green baseline.** Use narrow,
   targeted exceptions (`// biome-ignore`, `# noqa: XX`) with comments explaining
   why.
@@ -153,21 +142,8 @@ hundreds of unrelated errors.
 - **If tooling binaries aren't available, scaffold configs anyway.** Write the
   configuration files and report the exact install/check commands the user
   still needs to run.
-- **Don't copy package versions from this skill blindly.** At setup time,
-  install the current appropriate version with the detected package manager and
-  let the project lockfile pin it. For pre-commit hooks, look up the current
-  hook revision before writing `.pre-commit-config.yaml`.
-
-## Completion checklist
-
-Before considering the setup done, verify:
-
-1. Formatter, linter, tests, and type checker installed and configured where
-   relevant
-2. Import sorting enabled (Ruff's `I` rules or Biome's `organizeImports`)
-3. Standard commands work for the repo shape: `format`, `lint`, `test`,
-   `typecheck` when relevant, `check`, and `check:fix`
-4. Hooks configured and executable when requested (`pre-commit run --all-files`
-   or the detected runner equivalent, for example `npx lefthook run pre-commit`)
-5. CI runs the non-writing check command when CI is in scope
-6. Baseline autofix applied and a clean check passes with no errors
+- **Don't copy package versions or config shapes from this skill blindly.** At
+  setup time, install the current version with the detected package manager and
+  let the project lockfile pin it. Start configs from the tool's own `init`
+  output, and look up the current hook revision before writing
+  `.pre-commit-config.yaml`.
