@@ -1,110 +1,202 @@
 ---
 name: github-review-workflow
 description: >-
-  Export a PR's clean inline review comments, CodeRabbit outside-diff comments,
-  and CodeRabbit nitpicks into local files, then triage review feedback through
-  a stack-aware orchestrator workflow with durable reply drafts for follow-up
-  PRs. Use when given a GitHub pull request URL and asked to work through review
-  comments without relying on noisy raw API blobs.
+  Work through a GitHub PR's review feedback, including CodeRabbit outside-diff
+  comments and nitpicks: export it to clean local queues, triage it on merit,
+  fix accepted items (in a follow-up PR above the stack top for stacked PRs),
+  and, when asked, post accurate thread replies through a durable reply queue.
+  Use when given a PR URL and asked to handle its review comments.
 disable-model-invocation: true
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, Agent
 argument-hint: '<pr-url>'
-user-invocable: true
 ---
 
 # GitHub Review Workflow
 
-Export inline PR review threads into a local queue, export CodeRabbit
-outside-diff comments and nitpicks into separate local-only queues, then follow
-this skill's stack-aware orchestration workflow in `references/SOP.md`.
+Turn a PR's review feedback into local queues, judge each item on merit, fix
+what's worth fixing, and leave an accurate reply on every review thread as the
+GitHub record of what was handled. The workflow exists to avoid:
 
-## Prerequisites
+- treating summary reviews as the action queue
+- blindly implementing every bot suggestion
+- pushing partial fixes that retrigger review automation again and again
+- amending older PR branches in a stack and forcing downstream rebase churn
+- losing track of deferred replies while waiting for a follow-up PR URL
 
-- `gh` installed and authenticated
-- `python3` available in the shell
-- the current working directory is the project that owns the PR
+Needs `gh` (authenticated) and `python3`, run from the project that owns the
+PR. Set `SKILL_DIR` to this skill's directory and run the scripts by that path.
+
+## Scope and Public Actions
+
+"Handle the review comments" can mean triage only, local fixes, or the full
+loop, so take public actions only as far as the request clearly goes. If it's
+unclear, ask (see Questions); otherwise read it as local-only.
+
+- Post thread replies only when the user asked for them ("reply to the
+  threads", "work through the review and respond"). Otherwise queue the drafts,
+  show them with `--dry-run`, and report them as ready to post.
+- Committing the fixes, pushing, and opening a follow-up PR need the user's
+  go-ahead unless they asked for follow-through ("fix it and open a PR").
+- Resolve threads only when the user asks.
+- Outside-diff and nitpick items get no public reply unless the user asks.
 
 ## Export
-
-Set `SKILL_DIR` to this skill's installed or repo-local path, then run:
 
 ```bash
 python3 "$SKILL_DIR/scripts/export_github_review_comments.py" <pr-url>
 ```
 
-Useful export flags:
+`--include-resolved` reprocesses resolved threads, `--include-ai-prompts`
+keeps embedded AI-agent prompt sections (stripped by default), and
+`--out-root <path>` writes somewhere other than `.github-review-workflow/`.
+Re-running keeps each item's folder and adds new items.
 
-- `--include-resolved` to reprocess already-resolved threads
-- `--include-ai-prompts` to preserve embedded AI-agent prompt sections; they
-  are stripped by default
+The bundle lands in `.github-review-workflow/pr-<number>-<slug>/`. Before
+editing, read everything the export summary lists under "Next reads": the
+README, the manifest, the CodeRabbit walkthrough if present, and every item
+folder.
 
-Read the full bundle before editing:
+## Queues
 
-- `$SKILL_DIR/references/SOP.md`
-- `.github-review-workflow/pr-<number>-<slug>/README.md`
-- `.github-review-workflow/pr-<number>-<slug>/context/01-coderabbit-walkthrough.md` if it exists
-- all files in `.github-review-workflow/pr-<number>-<slug>/todo/`
-- all files in `.github-review-workflow/pr-<number>-<slug>/outside-diff/` if it exists;
-  triage them as local-only review-summary items because GitHub could not post
-  them inline
-- all files in `.github-review-workflow/pr-<number>-<slug>/nitpicks/` if it exists;
-  triage them as lower-priority local-only items unless the user asked to
-  handle them now
+- `todo/`: inline review threads, the main action queue.
+- `outside-diff/`: CodeRabbit comments GitHub couldn't place inline;
+  actionable, handled after `todo/`.
+- `nitpicks/`: CodeRabbit nitpicks, lowest priority, handled last unless the
+  user asks for them now.
+- `done/` and `ignored/`: handled items. Folder placement is the status
+  record, so never delete item files.
 
-## Defaults
+Summary review wrappers are context, not work items. Outside-diff and nitpick
+items aren't review threads: never run them through the reply queue or the
+follow-up script. Move them to `done/` or `ignored/` after local audit and
+note the reason in the handoff. If the user wants a public record, prefer one
+summary comment using the items' `Review URL`.
 
-- For stacked PR review-comment cleanup, accepted fixes land in a new PR stacked
-  above the current top PR. Do not amend, rebase, force-push, or otherwise update
-  older reviewed PR branches for these fixes.
-- If the reviewed PR is not part of a stack and the user did not ask for PR
-  follow-through, keep code changes local and use the direct follow-up script.
-- Fixed stacked-review replies are queued locally until the follow-up PR exists,
-  then posted as `Addressed in <fix-pr-url>: <summary>`.
-- Declined or obsolete thread-backed comments use the same durable queue and may
-  be posted immediately as `Not taking this change: <reason>`.
-- Triage up front: judge merit, group related items, detect conflicts or
-  ordering, and decide what is worth delegating.
-- Do a lightweight stack/base check before editing; deepen it only when the
-  current branch, PR head, stack top, or intended fix branch is ambiguous.
-- The orchestrator owns the queue. Implement small, obvious fixes directly.
-- Delegate only bounded work units that justify worker overhead. A work unit
-  may be one item or a small related group, never the whole queue.
-- Audit locally and capture the relevant changed files/checks before queueing or
-  posting a reply.
-- Outside-diff comments and nitpicks are local-only by default because they are
-  not review threads; do not use the queue or follow-up script for them.
+## Triage
 
-## Reply Queue
+Read the whole bundle first, then build one view: provisionally accepted and
+ignored items, related groups to fix together, likely files, ordering
+constraints, and what is worth delegating. Then work in bounded units (one item
+or a small related group), reassessing merit against the code before changing
+it.
 
-Queue accepted stacked-review fixes before the follow-up PR exists:
+Merit gate: take comments that improve correctness, safety, accessibility,
+maintainability, or factual clarity with proportional complexity. Decline
+stylistic churn, speculative abstractions, defensive code without local
+evidence, renames that do not clarify, and tests that only restate the
+implementation. When in doubt, prefer the simpler change or no change. Be
+especially strict with nitpicks.
+
+You own the queue. Make small, obvious fixes directly. Delegate a unit only when
+it justifies the overhead (nontrivial investigation, several files, real test
+design, a risky change, or several comments on one shared issue), and never the
+whole queue. Give the worker its item files, the walkthrough if relevant, and
+the constraints found in triage; it reassesses merit, makes the smallest
+defensible fix, stays out of unrelated files, and leaves folder moves to you.
+Audit its diff yourself.
+
+## Where Fixes Go
+
+For a stacked PR, fixes go on a new branch above the current stack top, not on
+the branch that got the comment. Don't amend, rebase, or force-push older
+reviewed branches for these fixes: that forces rebase churn on every branch
+above. This is a deliberate exception to the `stacked-diffs` rule of updating
+the lower diff. For a PR that isn't in a stack, fixes go on its own head
+branch. Either way, until the user approves pushing, the fixes stay local
+(local-first): their fixed drafts wait in the queue without a URL.
+
+Find the stack top:
 
 ```bash
-python3 "$SKILL_DIR/scripts/review_reply_queue.py" add-fixed <review-item-file> \
-  --summary '<summary>'
+git fetch origin --prune
+gh pr view <reviewed-pr> --json number,url,headRefName,baseRefName
+gh pr list --state open --limit 100 --json number,url,headRefName,baseRefName \
+  --jq '.[] | "#\(.number) \(.headRefName) -> \(.baseRefName) \(.url)"'
 ```
 
-After creating the new top-of-stack PR, attach the PR URL and post pending
-replies:
+Start at the reviewed PR's `headRefName` and follow open PRs whose
+`baseRefName` equals the current branch in the walk. Exactly one child:
+continue to its `headRefName`. None: the current branch is the stack top, your
+`fix_base`. Several: the stack is ambiguous; ask which branch should receive
+the fix (see Questions). If the reviewed PR targets the default branch and has
+no children, it isn't in a stack: work on its head branch instead of creating
+`fix_branch`.
 
 ```bash
+git switch -c "$fix_branch" "origin/$fix_base"
+# fix, run focused checks; with the go-ahead, commit, then:
+git push -u origin "$fix_branch"
+gh pr create --base "$fix_base" --head "$fix_branch" --title '<title>' --body '<body>'
+```
+
+Pass `--base` and `--head` explicitly; don't let gh guess from the current
+checkout. If the worktree has uncommitted changes, ask before switching
+branches.
+
+Audit twice:
+
+- Before committing, stage only the review-fix files and read
+  `git diff --cached` in full: it holds the accepted fixes and nothing else,
+  and focused checks pass.
+- Before posting fixed replies, read the patch GitHub shows in full: for a
+  follow-up PR, `gh pr diff <fix-pr> --patch`, after checking its
+  `baseRefName` and `headRefName` equal `fix_base` and `fix_branch`; for a
+  push to the reviewed PR's own branch, `git diff <old-head>..origin/<head-branch>`.
+  Each fix you're about to reply about must be visible there, with nothing
+  unrelated beside it.
+
+## Replies
+
+Thread replies go through the durable queue. Fixed replies read
+`Addressed in <pr-url>: <summary>` and name the PR where the fix is visible on
+GitHub: the follow-up PR, or the reviewed PR itself once the fix is pushed to
+its branch. A local-only fix gets no fixed reply yet; its draft waits without a
+URL. Declined or obsolete items read `Not taking this change: <reason>` and
+can post whenever replies are in scope. The queue moves the item file to
+`done/` or `ignored/` only after the reply posts.
+
+```bash
+# fixed: queue now, post once the fix is visible in a PR
+python3 "$SKILL_DIR/scripts/review_reply_queue.py" add-fixed <item-file> --summary '<summary>'
 python3 "$SKILL_DIR/scripts/review_reply_queue.py" post-pending \
-  --source-pr <reviewed-pr-number> \
-  --fix-pr-url https://github.com/<owner>/<repo>/pull/<fix-pr> \
-  --dry-run
-
+  --source-pr <reviewed-pr-number> --fix-pr-url <pr-url> --dry-run
 python3 "$SKILL_DIR/scripts/review_reply_queue.py" post-pending \
-  --source-pr <reviewed-pr-number> \
-  --fix-pr-url https://github.com/<owner>/<repo>/pull/<fix-pr>
+  --source-pr <reviewed-pr-number> --fix-pr-url <pr-url>
+
+# declined or obsolete: add-declined prints the draft ID
+python3 "$SKILL_DIR/scripts/review_reply_queue.py" add-declined <item-file> --reason '<reason>'
+python3 "$SKILL_DIR/scripts/review_reply_queue.py" post <draft-id> --dry-run
+python3 "$SKILL_DIR/scripts/review_reply_queue.py" post <draft-id>
 ```
 
-Declined comments can use the same queue. `add-declined` prints a draft ID; use
-that ID for immediate posting:
+If a post fails, leave the item in `todo/` and report it. A draft left in
+`posting` may have posted: check the thread on GitHub and run
+`recover-posting` before retrying, or you risk a duplicate public reply. For
+the other queue commands, the draft states, and the direct script (for a reply
+the templates can't express, such as a partial fix), see
+`references/reply-queue.md`.
 
-```bash
-python3 "$SKILL_DIR/scripts/review_reply_queue.py" add-declined <review-item-file> \
-  --reason '<reason>'
-python3 "$SKILL_DIR/scripts/review_reply_queue.py" post <declined-draft-id> --dry-run
-python3 "$SKILL_DIR/scripts/review_reply_queue.py" post <declined-draft-id>
-```
+## Questions
 
-Use `post_github_review_followup.py` only as a direct single-item escape hatch.
+If another agent invoked you (a subagent, or a headless `claude -p`,
+`codex exec`, or `agy` run), that agent answers your questions. When the
+answer would change the approach, such as unclear reply scope, an ambiguous
+stack top, or uncommitted changes in the way, stop and make the question your final message: numbered,
+with options and your recommendation, ending with a `QUESTIONS:` block. The
+invoker answers by resuming your thread. For minor calls, state the assumption
+and continue. Only when nobody can answer, state the assumption, continue, and
+flag it in the handoff; never push or open a PR on an assumption.
+
+## Done When
+
+- `todo/` is empty, or every remaining item is reported as blocked.
+- `outside-diff/` and `nitpicks/` are triaged to the user's scope.
+- `review_reply_queue.py list --source-pr <number>` shows no `pending`,
+  `posting`, `failed`, `move_pending`, or `move_failed` drafts, except
+  drafts knowingly held back: fixed drafts waiting on a push or PR the user
+  hasn't approved, or any draft when replies weren't in scope.
+
+Then hand off: fixes made, items declined and why, files changed, checks run,
+item files moved, replies posted, skipped, or failed, any commit, push, PR, or
+thread resolution done or held back, the current branch, the follow-up PR URL,
+and drafts still queued and why.

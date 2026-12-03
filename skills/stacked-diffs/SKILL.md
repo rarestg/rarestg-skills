@@ -1,143 +1,128 @@
 ---
 name: stacked-diffs
 description: >-
-  Break large code changes into small, stacked pull requests using vanilla git
-  and the gh CLI. Auto-trigger when implementing a feature or change that spans
-  multiple logical steps, touches several files, or will exceed ~200 changed
-  lines. Also trigger on "stack PRs", "break this into smaller PRs", "stacked
-  diffs", or "create a PR stack". Do NOT trigger for single-file fixes, small
-  bug fixes, or changes under ~200 lines that are a single logical unit.
+  Structure multi-step work as a chain of small, stacked branches (and PRs,
+  when asked) using vanilla git and the gh CLI. Use when planned work spans
+  several dependent logical steps or will exceed ~200 changed lines, or when
+  the user says "stack PRs", "break this into smaller PRs", "stacked diffs", or
+  "create a PR stack". Not for single-file fixes, small bug fixes, or a change
+  that is one logical unit.
 ---
 
 # Stacked Diffs
 
-Break large work into a chain of small, dependent PRs. Each PR is one logical unit — easy to review, test, and revert. The stack merges bottom-up into main.
+Break large work into a chain of small, dependent branches, one logical unit
+each, so every diff is easy to review, test, and revert. The stack merges
+bottom-up into main; `merge-stack` lands it.
+
+When the user asked for a stack (invoking this skill by name, or saying "stack
+PRs" or "break this into smaller PRs"), build it. If the skill triggered on its
+own, propose the split (see Plan) before creating commits or branches, and go
+ahead once the user agrees. If another agent invoked you, it decides: make the
+proposed plan your final message, ending with a `QUESTIONS:` block. If nobody
+can answer, build the stack as local branches and flag that in the result.
+
+Push and open PRs only when the user asked for PRs: both are visible to others.
+Otherwise report the local chain at the end.
 
 ## Core Rule
 
-**Move to a new stacked branch whenever the current diff reaches a natural boundary.** Do not accumulate a large changeset on one branch. Commit, push, open a PR, then branch off and keep going.
+Start a new stacked branch whenever the current diff reaches a natural
+boundary, rather than piling a large changeset onto one branch. Commit, then
+branch off the current branch for the next step. If the user asked for PRs,
+push and open each PR as its diff is done.
 
 A natural boundary is any of:
 
-- A self-contained logical step is complete (new type, new endpoint, new test file)
-- The diff is approaching ~200–400 changed lines
-- The next change serves a different concern than the current one
+- A self-contained logical step is complete (new type, new endpoint, new test
+  file).
+- The diff is approaching ~200–400 changed lines. Split before it passes ~400.
+- The next change serves a different concern than the current one.
 
-## When to Stack
+Stack only steps that build on each other: scaffolding, then core logic, then
+edge cases; data model, then API, then UI; a refactor, then the feature that
+needs it. Independent changes go in separate PRs off main.
 
-Stack when the work has **multiple logical steps that build on each other**:
+## Plan
 
-- Scaffolding + core logic + edge cases
-- Data model + API endpoint + UI integration
-- Refactor + feature that depends on the refactor
+Before writing code, sketch the stack, one logical step per diff:
 
-Do NOT stack independent, unrelated changes — use separate PRs instead.
-
-## Workflow
-
-### 1. Plan the stack
-
-Before writing code, sketch the stack — an ordered list of diffs, each one logical step:
-
-```
+```text
 Stack: <feature>
   01-<description> — <what and why>
   02-<description> — <what and why>
   03-<description> — <what and why>
 ```
 
-The plan can evolve. If a diff grows too large or a new step emerges during implementation, split on the fly.
+The plan can change: split a diff that grows too large, and add steps that
+emerge. Work one diff at a time; don't create all the branches up front.
 
-### 2. Execute each diff
+## Branches and PRs
 
-Work through the stack sequentially. For each diff:
+- Name branches `<feature>/<NN>-<short-description>`, for example
+  `auth/01-user-model`, `auth/02-login-endpoint`.
+- The first branch starts from an up-to-date main; each later branch starts
+  from the one before it. To extend an existing stack, branch from its top.
+- Each PR's base is the branch below it (main for the first). Pass `--base` to
+  `gh pr create` explicitly; left out, gh usually targets the default branch.
+- Each PR body carries a stack table, kept current in every PR as new ones open:
 
-```bash
-# First diff branches from main
-git checkout main && git pull && git checkout -b <feature>/01-<description>
-
-# Subsequent diffs branch from the previous
-git checkout -b <feature>/02-<description>
-```
-
-When the diff is complete, commit, push, and open a PR:
-
-```bash
-git add <files> && git commit -m "<message>"
-git push -u origin <branch>
-
-# First PR targets main
-gh pr create --base main --title "<title>" --body "$(cat <<'EOF'
-...
-EOF
-)"
-
-# Subsequent PRs target the previous branch
-gh pr create --base <feature>/01-<description> --title "<title>" --body "$(cat <<'EOF'
-...
-EOF
-)"
-```
-
-Then immediately check out a new branch for the next diff and keep working.
-
-### 3. PR descriptions
-
-Include a stack table so reviewers see the full chain:
-
-```
+```markdown
 ## Stack
 
 PR N/M for <feature>.
 
-| # | PR | Description |
-|---|-----|-------------|
-| 1 | #<number> | <description> |
-| 2 | **this PR** | <description> |
+| #   | PR          | Description   |
+| --- | ----------- | ------------- |
+| 1   | #<number>   | <description> |
+| 2   | **this PR** | <description> |
 
 ## Changes
 
-<what this specific PR does>
+<what this PR does>
 ```
 
-Update earlier PRs with the table as new PRs are created.
+## Changing a Lower Diff
 
-### 4. Updating earlier diffs
+Commit the fix on that branch, then check out the top branch and run
+`git rebase --update-refs <edited-branch>`. It replays the branches above the
+edited one and moves each of their refs in one pass. If the edited branch was
+amended or rebased rather than given a new commit, pass its old tip so the
+stale commits aren't replayed:
+`git rebase --update-refs --onto <edited-branch> <old-tip>` (find the old tip
+in `git reflog <edited-branch>`).
 
-If an earlier diff needs changes, rebase all downstream branches:
+`--update-refs` skips branches checked out in another worktree. Check
+`git worktree list` first; rebase any stack branch listed there in its own
+worktree. Before pushing, confirm every branch above the edit sits on its new
+parent (`git log --oneline --graph <top-branch>`).
+
+If the branches are pushed, record each one's tip before rebasing
+(`git rev-parse <b>`, or find it later in `git reflog <b>`). Then force-push
+only the stack branches you moved, each leased to its recorded tip:
 
 ```bash
-git checkout <feature>/01-<description>
-# ... make changes, commit, push ...
-
-git checkout <feature>/02-<description>
-git rebase <feature>/01-<description>
-git push --force-with-lease
-
-git checkout <feature>/03-<description>
-git rebase <feature>/02-<description>
-git push --force-with-lease
+git push origin --force-with-lease=<b2>:<old-b2-sha> \
+  --force-with-lease=<b3>:<old-b3-sha> <b2> <b3>
 ```
 
-Always `--force-with-lease`, never `--force`.
+Never use `--force`, and don't rely on a bare `--force-with-lease`: it checks
+against the remote-tracking ref, which a background fetch can move, and then it
+no longer protects anything. With an explicit SHA, the push is refused if
+anyone else pushed to that branch.
 
-Exception: review-comment cleanup on an active PR stack may intentionally land
-in a new follow-up PR above the current stack top instead of amending an older
-reviewed branch. Use the `github-review-workflow` queue when original review
+If the repo squash- or rebase-merges, a merged PR's commits are no longer
+ancestors of main, so rebase the next branch with
+`git rebase --onto main <merged-branch>` before retargeting its PR.
+
+Exception: review-comment cleanup on an active PR stack may land in a new
+follow-up PR above the current stack top instead of amending an older reviewed
+branch. Use the `github-review-workflow` queue when the original review
 threads need replies that reference that follow-up PR.
 
-## Branch Naming
+## Done When
 
-Pattern: `<feature>/<NN>-<short-description>`
-
-```
-auth/01-user-model
-auth/02-login-endpoint
-auth/03-session-middleware
-```
-
-## Notes
-
-- Work one diff at a time — do not batch-create all branches upfront.
-- If a diff grows beyond ~400 lines, split it before pushing.
-- To extend an existing stack, branch from the current top.
+- Each diff is one logical step, committed on its own branch, and the branches
+  form one chain from main.
+- If PRs were opened: `gh pr list --json number,headRefName,baseRefName` shows
+  one linear chain ending at main, and every PR's stack table is current.

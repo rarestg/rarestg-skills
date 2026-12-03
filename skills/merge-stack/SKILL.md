@@ -1,10 +1,10 @@
 ---
 name: merge-stack
 description: >-
-  Merge a linear stack of GitHub PRs into main one by one. Use when the user
-  has multiple PRs that form a chain and wants to merge them sequentially.
-  Triggers on phrases like "merge the stack", "merge my PRs", or "merge
-  stacked PRs".
+  Merge a linear stack of GitHub PRs into main one at a time, bottom-up,
+  retargeting each next PR to main. Invoke only when the user explicitly asks
+  to merge a stack ("merge the stack", "merge my stacked PRs"); merging to main
+  is shared and hard to undo.
 disable-model-invocation: true
 allowed-tools: Bash, Read, Glob, Grep
 argument-hint: '[branch-prefix]'
@@ -12,31 +12,35 @@ argument-hint: '[branch-prefix]'
 
 # Merge Stacked PRs
 
-Merge a linear chain of stacked PRs into `main` one at a time, re-targeting
-each subsequent PR to `main` before merging.
+Merge a linear chain of stacked PRs into `main` one at a time, retargeting each
+next PR to `main` before merging it.
 
-## Workflow
-
-### 1. Discover the stack
+## 1. Discover and Confirm the Stack
 
 ```bash
-gh pr list --state open \
+gh pr list --state open --limit 200 \
   --json number,title,headRefName,baseRefName,additions,deletions \
   --jq '.[] | "#\(.number) \(.headRefName) → \(.baseRefName) (+\(.additions) -\(.deletions))"'
 ```
 
-If a branch prefix argument is provided, filter to only PRs whose branch names
-match it. Confirm the PRs form a single linear chain ending at `main`. Show the
-user the full stack, bottom to top, and get confirmation before proceeding.
+If a branch prefix was given, keep only PRs whose branch names match it. Build
+the chain by following base refs, not by branch-name pattern, and check that it
+is one linear chain ending at `main`.
 
-### 2. Merge bottom-up
+Show the stack, bottom to top, and get confirmation before merging anything:
+merges to `main` are visible to everyone and can only be undone with a revert.
+If another agent invoked you (a subagent, or a headless `claude -p`,
+`codex exec`, or `agy` run), that agent confirms: make the stack and the
+question your final message, ending with a `QUESTIONS:` block, and it answers
+by resuming your thread. If nobody can confirm, report the stack and stop
+without merging.
 
-Starting with the PR that targets `main`:
+## 2. Merge Bottom-Up
 
-1. Merge it: `gh pr merge <number> --merge`
-2. For each next PR in the chain:
-   a. Inspect its current base. If GitHub already re-targeted it to `main`,
-   continue. Otherwise, re-target it to `main` with the REST API:
+Starting with the PR that targets `main`, for each PR in the chain:
+
+1. If it doesn't target `main` yet (GitHub may already have retargeted it),
+   retarget it with the REST API, which works on any gh version:
 
    ```bash
    repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
@@ -44,70 +48,37 @@ Starting with the PR that targets `main`:
      --jq '"#\(.number) \(.head.ref) → \(.base.ref)"'
    ```
 
-   If `GH_HOST` is set to a host that is not the PR host, unset or correct
-   it for both commands. For a GitHub.com PR from an environment with a stale
-   enterprise/internal `GH_HOST`, use:
+   If `GH_HOST` points at a different host than the PR's, prefix both commands
+   with `env -u GH_HOST`. If retargeting fails, stop and report the GitHub
+   error; fine-grained tokens need pull-request write access.
 
-   ```bash
-   repo=$(env -u GH_HOST gh repo view --json nameWithOwner --jq .nameWithOwner)
-   env -u GH_HOST gh api -X PATCH "repos/${repo}/pulls/<number>" -f base=main \
-     --jq '"#\(.number) \(.head.ref) → \(.base.ref)"'
-   ```
+2. Merge it with `gh pr merge <number> --merge`, then check that
+   `gh pr view <number> --json state` shows `MERGED` before moving on. With a
+   merge queue or auto-merge, the command can succeed by only enqueuing the PR,
+   and retargeting the next PR before this one lands puts its unmerged commits
+   into the next PR's diff. If it's queued, wait until it shows `MERGED`; if it
+   leaves the queue unmerged, stop and report.
 
-   b. Merge it: `gh pr merge <number> --merge`
+Use `--merge`. Squash and rebase merges rewrite the merged commits, so the next
+PR's diff against `main` would show them again and may conflict. If the user
+wants squash, rebase each next branch with `git rebase --onto main <old-base>`
+and push it before retargeting.
 
-3. Repeat until all PRs are merged.
+Don't pass `--delete-branch`. Deleting the base branch from the CLI before
+GitHub retargets the next PR closes that PR instead. If the repo deletes merged
+branches, let GitHub do it server-side.
 
-Use `--merge`, not `--squash` or `--rebase`, to preserve commit history unless
-the user requests otherwise.
+Retargeting can mark review comments outdated; that's expected.
 
-Do not pass `--delete-branch` to `gh pr merge` for stacked PRs. If the repo is
-configured to delete merged branches, let GitHub do that server-side. A local
-CLI-driven branch deletion can remove the base branch before GitHub re-targets
-dependent PRs, causing the next PR in the stack to close instead of retargeting
-to `main`.
+If a merge fails, stop and report it rather than continuing. If it failed
+because required checks haven't passed (common right after retargeting),
+suggest `gh pr merge <number> --merge --auto`, then wait for `MERGED` as above.
 
-Prefer the REST retarget command above instead of
-`gh pr edit <number> --base main`. GitHub CLI 2.45.0 can route `gh pr edit`
-through a broader GraphQL path that queries `repository.pullRequest.projectCards`
-even when no project flag is used. That can fail because Projects Classic fields
-are deprecated. The REST "Update a pull request" endpoint accepts `base`
-directly and changes exactly the field this workflow needs.
+## Done When
 
-If REST retargeting fails, stop and report the GitHub error. Do not fall back
-to `gh pr edit`; permission, validation, and base-branch errors should be fixed
-directly. Fine-grained tokens need pull-request write access.
-
-Changing a PR base can make commits disappear from the PR timeline and mark
-review comments outdated. This workflow still does it intentionally because each
-PR is merged into `main` first, then the next PR must target the newly updated
-base. Retargeting does not update or merge `main` into the PR head branch.
-
-References:
-
-- <https://github.com/cli/cli/issues/11983>
-- <https://github.com/cli/cli/issues/11986>
-- <https://docs.github.com/en/graphql/overview/breaking-changes>
-- <https://docs.github.com/en/rest/pulls/pulls#update-a-pull-request>
-- [Changing the base branch of a pull request][change-base]
-
-[change-base]: https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/changing-the-base-branch-of-a-pull-request
-
-### 3. Verify
-
-```bash
-gh pr list --state open
-```
-
-Confirm zero open PRs remain (or only unrelated PRs remain) and report the result.
-
-## Notes
-
-- Always show the user the discovered stack and get confirmation before merging anything.
-- If a merge fails (e.g. conflicts), stop and report the issue rather than continuing.
-- If a merge fails because required CI checks have not passed, common after
-  re-targeting to `main`, suggest `gh pr merge <number> --merge --auto` to
-  auto-merge once checks pass.
-- The branch naming pattern is typically incremental, for example `feature-1`,
-  `feature-2`, but detect the actual chain by following base branch references,
-  not by name pattern.
+Every PR in the confirmed stack shows `MERGED`, and each one's merge commit is
+on `main`: read `gh pr view <number> --json state,mergeCommit`, run
+`git fetch origin`, and check that
+`git merge-base --is-ancestor <mergeCommit.oid> origin/main` exits 0. This works
+for squash merges too, where the PR's own commits never reach `main`. Report
+the merged PRs, in order.
