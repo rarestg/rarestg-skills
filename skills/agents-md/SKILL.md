@@ -43,18 +43,19 @@ tooling — not in `AGENTS.md`.
 ### 3. Use this structure
 
 - Repo purpose
-- Repo map
+- Repo map: only what the tree doesn't make obvious
 - Sources of truth (link to `ARCHITECTURE.md`, design docs, specs, plans,
   generated references, quality/security docs)
-- Non-negotiable invariants
-- Validation / definition of done
+- Non-negotiable invariants and gotchas, each with its reason
+- Validation / definition of done: commands to run, stated as safe to run
+  without asking
 - Navigation to deeper context
 
 For larger repos, link outward instead of embedding detail. Route to subsystem
 or nested agent docs rather than duplicating them. For tiny repos, a single
 concise file may be enough.
 
-### 4. Validate with the freshness test
+### 4. Done when it passes the freshness test
 
 A finished `AGENTS.md` should let a fresh agent quickly answer:
 
@@ -63,7 +64,8 @@ A finished `AGENTS.md` should let a fresh agent quickly answer:
 - What must I not break?
 - How do I check my work?
 
-If any answer is missing, the file is incomplete.
+If any answer is missing, the file is incomplete. Then run every command the
+file lists and check that every path it links exists.
 
 ### 5. When updating an existing AGENTS.md
 
@@ -80,9 +82,11 @@ Replace duplicated detail with links to canonical docs.
 
 ## Guardrails
 
-- Do not turn `AGENTS.md` into the full knowledge base unless the repo is tiny.
 - Do not embed full product specs, detailed subsystem behavior, large
   architectural explanations, or long endpoint/file inventories that change often.
-- Do not duplicate content that already lives in another repo doc — link to it.
 - Do not include style opinions unless they are enforced somewhere real.
-- Do not preserve stale sections just because they already exist.
+- Phrase rules plainly and give the reason; save emphasis for real hazards
+  (production, secrets, migrations, destructive git). Don't tell agents to ask
+  before running tests or linters, or to read every doc before editing.
+- If the repo also has `CLAUDE.md`, keep one source of truth and have the other
+  point to it, rather than two copies.
