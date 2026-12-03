@@ -1,60 +1,86 @@
 ---
 name: delegated-delivery
 description: >-
-  Run a meaningful coding ticket through a delegated delivery workflow:
-  tighten the ticket, assign one ticket owner, delegate implementation, get
-  an independent review, scan for high-value simplification, validate the
-  result, and return a compact outcome packet. Use when the user wants
-  structured agent execution with clear scope, ownership, and review rather
-  than a single-pass
-  implementation. Triggers on: "delegate this ticket", "use a sub-PM", "run
-  this through worker and reviewer", "own this ticket end to end", "send
-  this for independent review", or "close this ticket out with review". Skip
-  trivial fixes and tasks that are still too vague to delegate.
+  Run a coding ticket through delegated delivery: tighten the ticket into a
+  contract, hand it to a ticket owner (sub-PM) who runs an implementation
+  worker, an independent reviewer, and a bounded simplification pass, then
+  accept or return the outcome. Use when the user explicitly wants delegated or
+  agent-based delivery: "delegate this ticket", "use a sub-PM", "run this
+  through worker and reviewer", "own this ticket end to end". Don't infer it
+  from a generic "finish this" or "close this out"; skip trivial fixes and
+  tickets too vague to delegate.
 allowed-tools: Bash, Read, Glob, Grep, Write, Edit, Agent
 argument-hint: '<ticket or delivery objective>'
 ---
 
 # Delegated Delivery
 
-Use a layered execution model:
+You are the main PM. Done when the ticket's outcome packet has come back and
+you have accepted it or sent the ticket back with a reason.
 
-- main PM owns scope, sequencing, and final acceptance
-- sub-PM owns one ticket end to end
-- implementation worker makes the scoped change
-- reviewer looks for real risk
-- bounded maintainability pass checks for high-value simplification before
-  closeout
-- main PM accepts or sends the ticket back
+## Shape
 
-`references/SOP.md` is the canonical operating model. Read it when you are
-actually running a ticket through this workflow.
+- **Main PM** (you): scope, sequencing, the ticket contract, final acceptance.
+  Stay out of worker/reviewer back-and-forth unless the ticket drifts, blocks,
+  or comes back wrong.
+- **Sub-PM**: owns one ticket end to end, following
+  [references/sub-pm.md](references/sub-pm.md). A separate agent pays off when
+  you are running several tickets and need a clean context; for a one-off
+  ticket, play sub-PM yourself.
+- **Worker** makes the scoped change. **Reviewer** independently looks for real
+  risk. **Maintainability pass** looks, read-only, for high-value
+  simplification.
 
-Use this workflow only when the user clearly wants delegated or agent-based
-delivery, a worker/reviewer loop, independent review, or ticket ownership. Do
-not infer delegation from a generic request to finish or close out work.
+Default to one worker and one reviewer per ticket. If the runtime can't spawn
+agents (or nest them under a sub-PM), run the worker and reviewer headless with
+the `coding-agent` skill; a different model as reviewer also gives a more
+independent read.
 
-Dispatch prompts should be free-form, not forced into templates. Preserve the
-ticket contract in whatever shape fits the work: problem, invariants, scope,
-non-goals, source-of-truth order, acceptance criteria, validation, and
-escalation triggers.
+## Ticket contract
 
-## Workflow
+A ticket is ready to delegate when you can state:
 
-1. Decide whether the ticket is ready to delegate.
-2. Assign one sub-PM as the ticket owner.
-3. Have the sub-PM read the directly relevant current truth and restate the
-   ticket.
-4. Default to one worker and one reviewer unless the ticket shape clearly
-   warrants otherwise.
-5. Give the worker the ticket packet and let them take the first pass.
-6. Give the reviewer the ticket contract, handoff, and changed files or diff.
-7. Have the sub-PM triage review findings and loop fixes as needed.
-8. Run a bounded maintainability pass and accept only simplifications that
-   clearly reduce complexity or risk.
-9. Have the sub-PM run final validation and prepare the
-   outcome packet.
-10. Have the main PM accept or send the ticket back.
+- the problem, and the likely affected path or failure mode
+- invariants that must hold
+- owned write scope, and explicit non-goals
+- which sources of truth win if they disagree
+- what "done" means in behavior terms
+- required validation
+- when to escalate
+- local repo or environment rules that materially affect the work
 
-When spawning subagents, pass ticket-local context plus the directly relevant
-sources of truth. Do not preload unrelated tickets or broad program context.
+If you can't, tighten the ticket first rather than letting the worker discover
+the contract by accident. Write it in whatever shape fits the work; it is not a
+template.
+
+## Dispatch
+
+Give the sub-PM the contract, the path to `references/sub-pm.md`, permission
+to spawn the worker and reviewer, and the outcome packet you want back. Pass
+ticket-local context and the directly relevant sources of truth, not unrelated
+tickets or broad program context.
+
+When waiting on a delegated agent, use the longest wait the tool allows rather
+than short polls; a long wait still returns early on completion, and you can
+renew it if it times out.
+
+## Outcome packet
+
+- what changed
+- reviewer outcome and maintainability pass outcome
+- validation commands and observed results
+- commit SHA, if commits are part of the workflow
+- residual risks
+- doc or handoff updates
+- open questions, if the sub-PM stopped to escalate
+
+## Acceptance
+
+Accept when the contract was met, the invariants still hold, validation is good
+enough for the ticket, residual risks are explicit, and the result still fits
+the broader direction.
+
+Scale the check to risk. For routine tickets the packet can carry most of the
+weight; for substantive work, sanity-check the diff against the packet (it
+matches reality, validation is credible, nothing drifted out of scope); for
+risky, ambiguous, or high-impact tickets, read the actual diff.
