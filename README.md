@@ -45,6 +45,7 @@ npm run check
 | [execplan](skills/execplan/)                                         | Write a self-contained execution plan for complex, multi-step implementation work                                                         |
 | [github-review-workflow](skills/github-review-workflow/)             | Export a PR's inline review threads, CodeRabbit outside-diff comments, and nitpicks into clean local queues for triage and follow-through |
 | [export-traces-transcript](skills/export-traces-transcript/)         | Export a Traces/Codex thread ID into a durable Markdown transcript                                                                        |
+| [rlog](skills/rlog/)                                                 | Log work to a private Linear team with the bundled rlog CLI: sized tickets, reused labels, optional 15-minute reminders                   |
 
 ---
 
