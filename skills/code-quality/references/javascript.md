@@ -1,36 +1,33 @@
-# JavaScript/TypeScript: Biome + Knip + lefthook + tsc
+# JavaScript/TypeScript: Biome + tsc + optional Knip + lefthook
+
+Examples use `npm`. Use the detected package manager's install, exec, and run
+equivalents in commands, package scripts, hooks, and CI.
 
 ## Biome
 
-Biome handles formatting, linting, and import sorting for JS, TS, JSX, TSX, CSS, and HTML.
+Biome handles formatting, linting, and import sorting for JS, TS, JSX, TSX, CSS,
+JSON, HTML, and GraphQL.
 
-### Install
+### Install Biome
 
 ```bash
 npm install --save-dev --save-exact @biomejs/biome
 npx biome init
 ```
 
-### Configure
+### Configure Biome
 
-Edit `biome.json` (created by `biome init`):
+Start from the `biome.json` that `biome init` writes for the installed version,
+then change these keys (merge into the generated file rather than pasting over
+it):
 
 ```json
 {
-  "$schema": "https://biomejs.dev/schemas/2.0.0/schema.json",
-  "organizeImports": {
-    "enabled": true
-  },
-  "formatter": {
-    "enabled": true,
-    "indentStyle": "space",
-    "indentWidth": 2,
-    "lineWidth": 100
-  },
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": { "ignoreUnknown": true },
+  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
   "linter": {
-    "enabled": true,
     "rules": {
-      "recommended": true,
       "complexity": {
         "noUselessFragments": "warn",
         "noUselessTypeConstraint": "error"
@@ -49,20 +46,30 @@ Edit `biome.json` (created by `biome init`):
 }
 ```
 
-### Usage
+Keep the generated `linter.rules.preset` (current Biome, 2.6, deprecates the older
+`"recommended": true` in favor of `"preset": "recommended"`) and `assist.actions.source.organizeImports`. If
+Biome reports deprecated config keys, run `npx biome migrate --write`.
+
+### Use Biome
 
 ```bash
-npx biome check .                 # lint + format check
-npx biome check . --write         # lint + format + auto-fix
-npx biome format . --write        # format only
-npx biome lint .                  # lint only
+npx biome ci .                  # CI/read-only: format + lint + import checks
+npx biome check . --write       # local autofix: format + lint + imports
+npx biome format . --write      # format only
+npx biome lint .                # lint only
 ```
 
 ## TypeScript type checking
 
-Biome's linter catches many issues but does not replace `tsc` for full type checking.
+Biome's linter catches many issues but does not replace `tsc` for full type
+checking. For TypeScript projects, install TypeScript locally if the project
+does not already depend on it:
 
-Ensure `tsconfig.json` has strict mode enabled:
+```bash
+npm install --save-dev typescript
+```
+
+For new TypeScript projects, enable strict mode:
 
 ```json
 {
@@ -77,61 +84,82 @@ Ensure `tsconfig.json` has strict mode enabled:
 
 ## Knip
 
-Knip detects unused files, exports, dependencies, and dev dependencies.
+Knip detects unused files, exports, dependencies, and dev dependencies. Treat it
+as recommended when the JS/TS project shape is clear, not mandatory for every
+repo. It can need project-specific configuration in unusual frameworks.
 
-### Install
+### Install Knip
+
+```bash
+npm init @knip/config
+```
+
+Or install manually:
 
 ```bash
 npm install --save-dev knip
 ```
 
-### Configure
+For TypeScript projects, ensure `typescript` is installed locally. Many projects
+also need `@types/node`.
 
-Knip works zero-config for most projects. For custom setups, add `knip.json`:
+### Configure Knip
+
+Knip works zero-config for many projects. For custom setups, add `knip.json`:
 
 ```json
 {
   "entry": ["src/index.ts"],
-  "project": ["src/**/*.ts"],
-  "ignore": ["**/*.test.ts"]
+  "project": ["src/**/*.ts", "src/**/*.test.ts"]
 }
 ```
 
-### Usage
+Do not ignore tests by default. Tests often prove files, exports, and
+dependencies are used. Add ignores only after confirming they are real false
+positives.
+
+### Use Knip
 
 ```bash
-npx knip                  # full report
-npx knip --fix            # auto-remove unused exports and dependencies
+npx knip        # full report
+npx knip --fix  # auto-remove supported unused exports/dependencies; review diff
 ```
+
+Do not put `knip --fix` in pre-commit hooks. Run it intentionally and inspect
+the VCS diff.
 
 ## Standard commands
 
-Add all scripts to `package.json` to expose the standard command contract:
+Add scripts to `package.json` to expose the standard command contract. Omit
+`test`, `typecheck`, or `unused` when they do not fit the repo. If tests already
+exist, include them in `check`:
 
 ```json
 {
   "scripts": {
     "format": "biome check . --write",
-    "lint": "biome lint .",
+    "lint": "biome ci .",
     "typecheck": "tsc --noEmit",
-    "check": "biome check . && tsc --noEmit && knip",
-    "check:fix": "biome check . --write && tsc --noEmit && knip"
+    "unused": "knip",
+    "test": "<project test command>",
+    "check": "npm run lint && npm run typecheck && npm run unused && npm test",
+    "check:fix": "npm run format && npm run check"
   }
 }
 ```
 
-## Lefthook (pre-commit hooks)
+## Lefthook
 
 Lefthook runs checks automatically before each commit.
 
-### Install
+### Install Lefthook
 
 ```bash
 npm install --save-dev lefthook
 npx lefthook install
 ```
 
-### Configure
+### Configure Lefthook
 
 Create `lefthook.yml` in the project root:
 
@@ -140,44 +168,38 @@ pre-commit:
   parallel: true
   commands:
     biome:
-      glob: "*.{js,ts,jsx,tsx,css,json}"
-      run: npx biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
+      glob: '*.{js,jsx,ts,tsx,mjs,cjs,mts,cts,json,jsonc,css,html,graphql,gql}'
+      run: >
+        npx biome check --write --no-errors-on-unmatched
+        --files-ignore-unknown=true {staged_files}
       stage_fixed: true
-    typecheck:
-      run: npx tsc --noEmit
 ```
 
-The `stage_fixed` option automatically re-stages files that Biome fixes.
+Use pre-push for slower full-project checks when desired:
 
-### Notes
+```yaml
+pre-push:
+  commands:
+    check:
+      run: npm run check
+```
 
-- Lefthook is fast — it runs commands in parallel by default
-- The `glob` filter ensures Biome only runs on relevant file types
-- Type checking runs on the full project (not just staged files) to catch cross-file issues
+## CI
 
-## Full setup sequence
-
-For a new JS/TS project, run these in order:
+CI should run non-writing checks:
 
 ```bash
-# 1. Biome
-npm install --save-dev --save-exact @biomejs/biome
-npx biome init
-# Edit biome.json with the config above
+npm run check
+```
 
-# 2. Knip
-npm install --save-dev knip
+If there is no `check` script yet, run the underlying commands directly:
 
-# 3. Lefthook
-npm install --save-dev lefthook
-npx lefthook install
-# Create lefthook.yml with the config above
-
-# 4. Add scripts to package.json
-# check, check:fix, format, lint, typecheck, knip
-
-# 5. Run everything once to establish baseline
-npx biome check . --write
+```bash
+npx biome ci .
 npx tsc --noEmit
 npx knip
+npm test
 ```
+
+Run only commands that exist. In GitHub Actions, enable `setup-node`'s
+package-manager cache only for the detected package manager.

@@ -9,7 +9,6 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-
 SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
@@ -504,7 +503,7 @@ class ReviewReplyQueueTests(unittest.TestCase):
 
         resolved = queue.resolve_source_item_path(draft, self.out_root)
 
-        self.assertEqual(renamed, resolved)
+        self.assertTrue(renamed.samefile(resolved))
 
     def test_list_filters_by_source_pr_bundle_and_draft_id(self) -> None:
         draft_2 = queue.add_fixed(
