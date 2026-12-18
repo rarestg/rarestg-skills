@@ -60,7 +60,7 @@ def linear(workspace, args, query=None):
             ["linear", "--workspace", workspace, "--no-input", *args],
             cwd=ROOT,
             input=query,
-            text=True,
+            encoding="utf-8",
             capture_output=True,
             env=env,
         )
@@ -135,14 +135,14 @@ def init(args):
             roles = old["roles"]
     config.update(pins, roles=roles)
     print(f"{workspace} / {key} · {team['visibility']} · {team['id']}")
+    if opts.seed:
+        seed()
     CONFIG.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=CONFIG.parent, mode="w", delete=False) as f:
         json.dump(config, f, indent=2)
         f.write("\n")
     os.replace(f.name, CONFIG)
     print("Configured", CONFIG)
-    if opts.seed:
-        seed()
 
 
 def load_config():
@@ -377,6 +377,8 @@ def resolve(names, roles=()):
                 for x in values
                 if in_group(x, group) and (x["name"] == suffix or x["name"].endswith(" " + suffix))
             ]
+        if required and len(found) > 1:
+            found = [x for x in found if in_group(x, required)]
         if len(found) != 1:
             raise SystemExit(
                 f"Unknown or ambiguous label {name!r}. See rlog labels (case-sensitive)."
@@ -497,23 +499,27 @@ def edit(args, states):
 
 
 def action(command, rest, states):
-    dry_run = "--dry-run" in rest
-    if dry_run and command != "note":
+    parser = argparse.ArgumentParser(prog=f"rlog {command}", allow_abbrev=False)
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("args", nargs="*")
+    opts = parser.parse_intermixed_args(rest)
+    if opts.dry_run and command != "note":
         raise SystemExit("Use rlog update KEY-N --state STATE --dry-run to preview state changes.")
-    if dry_run:
-        rest.remove("--dry-run")
-    if rest and REFERENCE.fullmatch(rest[0]):
+    rest = opts.args
+    if rest and (
+        REFERENCE.fullmatch(rest[0]) or rest[0].upper().startswith(config["team_key"] + "-")
+    ):
         key = rest.pop(0).upper()
     else:
         key = "" if command == "resume" or not ACTIVE.exists() else ACTIVE.read_text().strip()
     if len(rest) not in {"note": [1], "done": [1, 2], "park": [0, 1], "resume": [0]}[command]:
         raise SystemExit(__doc__)
     issue = read_issue(key)
-    if dry_run:
-        show_body(markdown(rest[0]))
-        return
     if issue["state"]["type"] not in ("started", "unstarted", "backlog", "triage"):
         raise SystemExit("This issue is closed.")
+    if opts.dry_run:
+        show_body(markdown(rest[0]))
+        return
     change = {}
     if command != "note":
         kind = {"done": "completed", "park": "unstarted", "resume": "started"}[command]
@@ -574,7 +580,11 @@ def dispatch(args):
 
 
 def main(args):
-    if not args or args[0] in ("help", "--help", "-h"):
+    if (
+        not args
+        or args[0] == "help"
+        or (args[0] != "init" and any(arg in ("--help", "-h") for arg in args))
+    ):
         print(__doc__)
         return
     os.umask(0o077)

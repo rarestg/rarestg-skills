@@ -14,7 +14,7 @@ INTERVAL = 15 * 60
 
 
 def current():
-    if FLAG.exists():
+    if os.name != "nt" and FLAG.exists():
         data = json.loads(FLAG.read_text())
         if data["until"] > time.time():
             try:
@@ -34,6 +34,8 @@ def tick(now, due, until):
 
 
 def notification():
+    if os.name == "nt":
+        raise SystemExit("Desktop reminders require macOS or Linux.")
     if sys.platform == "darwin":
         return [
             "/usr/bin/osascript",
