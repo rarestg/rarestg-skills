@@ -35,6 +35,7 @@ current project. Keep them current with `npx skills update`, and remove one with
 | [install-skills](skills/install-skills/)                             | Install, find, update, and remove agent skills for Claude Code, Codex, and other agents via the npx skills CLI                            |
 | [make-a-new-skill](skills/make-a-new-skill/)                         | Create or update a concise agent skill from a workflow, SOP, or repeated task                                                             |
 | [merge-stack](skills/merge-stack/)                                   | Merge a linear stack of GitHub PRs into main one by one                                                                                   |
+| [rlog](skills/rlog/)                                                 | Log work to a configured Linear team with reusable labels and optional 15-minute reminders                                                |
 | [skill-review](skills/skill-review/)                                 | Review a skill for quality, portability, completeness, and correctness                                                                    |
 | [stacked-diffs](skills/stacked-diffs/)                               | Break large changes into small, stacked PRs using vanilla git                                                                             |
 | [task-os](skills/task-os/)                                           | Use Taskwarrior as the task system and continuity layer for briefings, capture, check-ins, and reviews                                    |

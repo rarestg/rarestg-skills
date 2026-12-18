@@ -503,7 +503,7 @@ class ReviewReplyQueueTests(unittest.TestCase):
 
         resolved = queue.resolve_source_item_path(draft, self.out_root)
 
-        self.assertEqual(renamed.resolve(), resolved)
+        self.assertTrue(renamed.samefile(resolved))
 
     def test_list_filters_by_source_pr_bundle_and_draft_id(self) -> None:
         draft_2 = queue.add_fixed(
