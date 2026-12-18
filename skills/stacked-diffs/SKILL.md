@@ -20,7 +20,7 @@ PRs" or "break this into smaller PRs"), build it. If the skill triggered on its
 own, propose the split (see Plan) before creating commits or branches, and go
 ahead once the user agrees. If another agent invoked you, it decides: make the
 proposed plan your final message, ending with a `QUESTIONS:` block. If nobody
-can answer, build the stack as local branches and flag that in the result.
+can approve the split, return the plan without creating branches or commits.
 
 Push and open PRs only when the user asked for PRs: both are visible to others.
 Otherwise report the local chain at the end.

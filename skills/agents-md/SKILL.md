@@ -47,8 +47,7 @@ tooling — not in `AGENTS.md`.
 - Sources of truth (link to `ARCHITECTURE.md`, design docs, specs, plans,
   generated references, quality/security docs)
 - Non-negotiable invariants and gotchas, each with its reason
-- Validation / definition of done: commands to run, stated as safe to run
-  without asking
+- Validation commands, with any prerequisites and approval requirements
 - Navigation to deeper context
 
 For larger repos, link outward instead of embedding detail. Route to subsystem
@@ -64,8 +63,8 @@ A finished `AGENTS.md` should let a fresh agent quickly answer:
 - What must I not break?
 - How do I check my work?
 
-If any answer is missing, the file is incomplete. Then run every command the
-file lists and check that every path it links exists.
+Check that linked paths exist. Run only validation commands you have verified
+are safe and in scope. Inspect other commands without executing them.
 
 ### 5. When updating an existing AGENTS.md
 

@@ -34,7 +34,7 @@ non-zero with the error body on HTTP errors:
   "elements": [{"selector": ".listing-card .title"}, {"selector": ".listing-card .price"}]
 }'
 "$SKILL_DIR/scripts/cfbr.sh" screenshot '<json_body>' page.png   # also: pdf ... out.pdf
-"$SKILL_DIR/scripts/cfbr.sh" crawl/<job_id>                     # no body: GET (crawl polling)
+"$SKILL_DIR/scripts/cfbr.sh" "crawl/$job_id"                    # GET with the ID returned by crawl
 ```
 
 ## Choosing an endpoint
