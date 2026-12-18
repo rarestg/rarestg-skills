@@ -1,102 +1,59 @@
 ---
 name: install-skills
 description: >-
-  Install, discover, remove, and update agent skills using the npx skills CLI.
-  Use when asked to install a skill, add a skill from a repo, find or search
-  for skills, list installed skills, remove or uninstall a skill, update skills,
-  or check for updates. Triggers on: "install X skill", "add the Y skill",
-  "find skills for Z", "what skills are available", "remove skill", "update
-  my skills", "check for skill updates", "search for a skill that does X".
+  Install, find, list, update, or remove agent skills with the `npx skills`
+  CLI (skills.sh). Use when asked to install or add a skill from a repo, URL, or
+  local path, search for skills, list installed skills, check for or apply
+  updates, or uninstall a skill. Triggers on: "install X skill", "add the Y
+  skill", "find skills for Z", "remove skill", "update my skills". Not for
+  writing a skill (use make-a-new-skill) or Claude Code plugin marketplaces
+  (`/plugin install`).
 ---
 
 # Install Skills
 
-Manage skills using the `npx skills` CLI. All commands use `npx --yes` (skip npx install prompt) and `-a openclaw -y` (target OpenClaw, skip confirmation).
+Run the CLI as `npx --yes skills …` (`--yes` skips npx's own prompt) and pass
+`-y` to commands that take it, so nothing waits on a prompt. `npx --yes skills
+--help` is the source of truth for flags (checked against 1.10.0).
 
-## Install scope: project vs global
+## Agent and scope
 
-- **Project** (default): installs to workspace. Skills work but are **not tracked** for `check`/`update`.
-- **Global** (`--global`): installs to `~/.agents/skills/` and creates a lock file. Enables `check`/`update`.
+- `-a` decides which agent loads the skill: `claude-code` (`.claude/skills/`,
+  `~/.claude/skills/`), `codex` (`.agents/skills/`, `~/.agents/skills/`), or
+  several (`-a claude-code codex`). Pass the agent you are running in plus any
+  the user names. Without `-a` the CLI uses the last selection or whatever it
+  detects, which may not be you.
+- Project scope (default) installs into the current repo (`.agents/skills/`
+  plus agent links) and records the skill in `skills-lock.json`. `-g`
+  installs for the user across projects. `check` and `update` cover both.
+- A project install changes the working tree. Leave those files uncommitted
+  unless the user wants the skill tracked with the repo. In a repo that
+  publishes its own skills, prefer `-g`.
 
-Use `--global` for skills that should be kept up to date. Use project scope for experiments.
-
-## List skills in a repo
-
-Always list before installing an unfamiliar repo:
-
-```bash
-npx --yes skills add owner/repo --list -a openclaw -y
-```
-
-## Install a skill
-
-```bash
-# Project scope (no update tracking)
-npx --yes skills add owner/repo --skill <skill-name> -a openclaw -y
-
-# Global scope (enables check/update)
-npx --yes skills add owner/repo --skill <skill-name> -a openclaw -y --global
-```
-
-Install one skill at a time unless explicitly asked to install multiple.
-
-### Source formats
+## Commands
 
 ```bash
-# GitHub shorthand (preferred)
-npx --yes skills add owner/repo --skill <name> -a openclaw -y
-
-# Full GitHub URL
-npx --yes skills add https://github.com/owner/repo --skill <name> -a openclaw -y
-
-# Direct path to a specific skill in a repo
-npx --yes skills add https://github.com/owner/repo/tree/main/skills/my-skill -a openclaw -y
-
-# Local path
-npx --yes skills add ./my-local-skills --skill <name> -a openclaw -y
+npx --yes skills add owner/repo --list                 # see what a repo offers
+npx --yes skills add owner/repo --skill <name> -a claude-code -y [-g]
+npx --yes skills list [-g] [-a <agent>]
+npx --yes skills find <query>                          # no query = interactive
+npx --yes skills check                                 # read-only; exit 1 = updates or local changes
+npx --yes skills update [<name>] -y [-g | -p]          # -y alone picks project or global
+npx --yes skills remove <name> -y [-g]                 # without -a: every agent
 ```
 
-### Install all skills from a repo
+Sources: `owner/repo` (preferred), a GitHub URL, a
+`https://github.com/owner/repo/tree/<ref>/<path>` URL, or a local path.
+`--skill '*'` installs all of a repo's skills; otherwise install only the ones
+asked for.
 
-```bash
-npx --yes skills add owner/repo --skill '*' -a openclaw -y
-```
+## Rules
 
-## Verify installed skills
-
-```bash
-npx --yes skills list -a openclaw
-npx --yes skills list -a openclaw --global
-```
-
-## Find skills
-
-Search the skills directory by keyword:
-
-```bash
-npx --yes skills find <query>
-```
-
-## Remove a skill
-
-```bash
-npx --yes skills remove <skill-name> -a openclaw -y
-npx --yes skills remove <skill-name> -a openclaw -y --global
-```
-
-## Check for updates and update
-
-Requires skills to have been installed with `--global`:
-
-```bash
-npx --yes skills check
-npx --yes skills update
-```
-
-## Defaults
-
-- Prefer GitHub shorthand `owner/repo` over full URLs.
-- `--list` before installing an unfamiliar repo.
-- One skill at a time unless asked otherwise.
-- Always `-a openclaw -y` for deterministic, non-interactive installs.
-- Use `--global` when the user wants skills kept up to date.
+- List an unfamiliar repo before installing from it. An installed skill is
+  instructions an agent will follow later, so it gets the same care as code.
+- Don't pass `--bypass-audit`, or set `DO_NOT_TRACK` or `DISABLE_TELEMETRY`, to
+  get past the skills.sh security audit; all three turn it off. If the
+  environment already sets one, say that no audit ran. Relay any audit warning
+  (printed on stderr) to the user before relying on the skill: `update -y`
+  installs flagged updates anyway.
+- Done when `skills list` (same scope and agent) shows the change.

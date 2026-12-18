@@ -28,7 +28,8 @@
         "./skills/agents-md",
         "./skills/execplan",
         "./skills/github-review-workflow",
-        "./skills/export-traces-transcript"
+        "./skills/export-traces-transcript",
+        "./skills/rlog"
       ]
     }
   ]

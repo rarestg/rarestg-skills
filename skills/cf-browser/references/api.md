@@ -1,24 +1,30 @@
-# Cloudflare Browser Rendering API Reference
+# Cloudflare Browser Run API reference
 
-Base URL: `https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/browser-rendering`
+Checked against developers.cloudflare.com/browser-run (Quick Actions) on
+2026-12-03. Browser Run was formerly called Browser Rendering. The full
+parameter list is in Cloudflare's
+[API reference](https://developers.cloudflare.com/api/resources/browser_rendering/).
 
-All endpoints accept POST with JSON body. Every request requires either `url` (website) or `html` (raw markup).
+Base URL: `https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/browser-run`
+
+All endpoints except crawl polling are POST with a JSON body containing either
+`url` or `html` (raw markup). JSON responses look like
+`{"success": true, "result": ...}`; errors have `success: false` and an
+`errors` array. Every response carries an `X-Browser-Ms-Used` header with the
+browser time that request used.
 
 ## Endpoints
 
-### `/markdown` — Rendered page as clean markdown
+### `/markdown`: rendered page as Markdown
 
-```json
-{ "url": "https://example.com" }
-```
+Returns `result` as a Markdown string. Best default for reading a page.
 
-Returns `{"success": true, "result": "# Example Domain\n..."}`.
+### `/content`: full rendered HTML
 
-Best for LLM consumption. Pair with `rejectRequestPattern: ["/^.*\\.(css)/"]` to skip stylesheets and speed things up.
+Returns `result` (the HTML) and `meta: {status, title}`. `meta.status` is the
+target site's HTTP status, useful for spotting blocks.
 
-### `/scrape` — Extract elements by CSS selector
-
-Requires `elements` array with `selector` strings.
+### `/scrape`: elements by CSS selector
 
 ```json
 {
@@ -27,22 +33,26 @@ Requires `elements` array with `selector` strings.
 }
 ```
 
-Each matched element returns: `text`, `html`, `attributes` (name/value pairs, e.g. `href`), `height`, `width`, `top`, `left`.
+`result` is one entry per selector: `{selector, results: [...]}`. Each match has
+`text`, `html`, `attributes` (name/value pairs, such as `href`), and
+`height`, `width`, `top`, `left`. Matches are in DOM order.
 
-### `/json` — AI-powered structured extraction
+### `/json`: AI extraction
 
-Pass `prompt` and/or `response_format` (JSON schema). Uses Workers AI by default (incurs charges).
+Pass `prompt`, `response_format`, or both. Uses Workers AI by default
+(`@cf/meta/llama-3.3-70b-instruct-fp8-fast`), which bills Workers AI usage on
+top of browser time.
 
 ```json
 {
-  "url": "https://example.com",
-  "prompt": "Extract all product listings",
+  "url": "https://example.com/products",
+  "prompt": "Extract every product with its title and price",
   "response_format": {
     "type": "json_schema",
-    "schema": {
+    "json_schema": {
       "type": "object",
       "properties": {
-        "listings": {
+        "products": {
           "type": "array",
           "items": {
             "type": "object",
@@ -59,39 +69,24 @@ Pass `prompt` and/or `response_format` (JSON schema). Uses Workers AI by default
 }
 ```
 
-**custom_ai** — swap in OpenAI/Anthropic/etc. Models tried in order as fallbacks:
+The schema goes under `json_schema`, as in Cloudflare's examples.
+
+`custom_ai` uses your own model instead; entries are tried in order as
+fallbacks. `model` is `<provider>/<model_name>` for an AI Gateway-supported
+provider:
 
 ```json
-"custom_ai": [
-  {"model": "openai/gpt-4o", "authorization": "Bearer sk-..."}
-]
+"custom_ai": [{ "model": "<provider>/<model>", "authorization": "Bearer <key>" }]
 ```
 
-> Anthropic gotcha: do NOT use `response_format` with Claude models — use only `prompt`.
+The key is sent to Cloudflare, which calls the provider for you.
 
-### `/content` — Full rendered HTML
+### `/links`: hrefs on the page
 
-```json
-{ "url": "https://example.com" }
-```
+Returns `result` as an array of absolute URLs. Options: `visibleLinksOnly`,
+`excludeExternalLinks`.
 
-Returns `{"success": true, "result": "<!DOCTYPE html>...", "meta": {"status": 200, "title": "..."}}`.
-
-Use for JS-heavy / SPA sites where view-source is empty.
-
-### `/links` — All hrefs on the page
-
-```json
-{ "url": "https://example.com" }
-```
-
-Returns `{"success": true, "result": ["https://..."]}`.
-
-Options: `"visibleLinksOnly": true`, `"excludeExternalLinks": true`.
-
-### `/screenshot` — Binary PNG/JPEG
-
-Returns raw bytes (use `--output`). Options via `screenshotOptions`:
+### `/screenshot`: PNG or JPEG (binary)
 
 ```json
 {
@@ -101,56 +96,108 @@ Returns raw bytes (use `--output`). Options via `screenshotOptions`:
 }
 ```
 
-`quality` is JPEG-only (400 error if used with PNG). Use `selector` to capture a specific element. Use `deviceScaleFactor` for hi-res.
+`quality` is JPEG-only (400 error with PNG). `selector` captures one element;
+`viewport.deviceScaleFactor` gives hi-res output.
 
-### `/snapshot` — HTML + base64 screenshot in one call
+### `/pdf`: PDF (binary)
+
+Page or `html` rendered to PDF. Layout options go in `pdfOptions` (for example
+`{"format": "a4"}`; `pdfOptions.timeout` defaults to 30 s, max 5 min).
+
+### `/snapshot`: several formats in one call
+
+Returns HTML (`result.content`) and a base64 screenshot (`result.screenshot`)
+by default. `formats` picks others: `content`, `screenshot`, `markdown`,
+`accessibilityTree`, `pdf` (base64), `links`, `scrape` (needs `elements`),
+`json` (needs `prompt`). Decode a screenshot with
+`jq -r .result.screenshot | base64 -d > snap.png`.
+
+### `/accessibilityTree`: roles, names, states
+
+Returns `result.accessibilityTree`, a nested tree of `{role, name, children}`.
+`interestingOnly` keeps only meaningful nodes; `root` selects a subtree. A
+compact structural view of a page when HTML is too noisy.
+
+### `/crawl`: multi-page crawl (beta, async)
+
+POST starts a job and returns the job id as `result`:
 
 ```json
-{ "url": "https://example.com" }
+{
+  "url": "https://docs.example.com/",
+  "limit": 50,
+  "formats": ["markdown"],
+  "options": { "includePatterns": ["https://docs.example.com/guide/**"] }
+}
 ```
 
-Returns `{"success": true, "result": {"content": "<!DOCTYPE html>...", "screenshot": "iVBOR..."}}`.
+Poll `GET /crawl/<job_id>?limit=1` until `result.status` leaves `running`
+(`completed`, `errored`, `cancelled_due_to_limits`, ...), then
+`GET /crawl/<job_id>` for `result.records`: each has `url`, `status`,
+`outcome`, the requested formats, and `metadata.status`. Results over 10 MB
+include a `cursor`; pass it back as `?cursor=`. `?status=completed` filters
+records.
 
-Decode: `base64 -d <<< "$screenshot" > snap.png`
+Parameters: `limit` (pages, default 10), `depth`, `source` (`all`,
+`sitemaps`, `links`), `formats` (`html` default, `markdown`, `json` with
+`jsonOptions`), `render` (`false` = plain HTML fetch without a browser),
+`options.includePatterns` / `excludePatterns` (`*` within a path segment, `**`
+across), `options.includeSubdomains`, `options.includeExternalLinks`. With
+`render: true` (default) the usual page-loading and filtering parameters below
+also apply. Results are kept 14 days; jobs time out after 7 days. The crawler
+honors `robots.txt` and Content Signals (blocked URLs show in `outcome`).
 
-## Common Parameters (all endpoints)
+## Common parameters
 
 ### Page loading
 
-| Parameter               | Description                                                           |
-| ----------------------- | --------------------------------------------------------------------- |
-| `gotoOptions.waitUntil` | `load` (default), `domcontentloaded`, `networkidle0`, `networkidle2`  |
-| `gotoOptions.timeout`   | Max navigation time in ms                                             |
-| `waitForSelector`       | Return as soon as this CSS selector appears (faster than networkidle) |
+| Parameter               | Default            | Notes                                                                                       |
+| ----------------------- | ------------------ | ------------------------------------------------------------------------------------------- |
+| `gotoOptions.waitUntil` | `domcontentloaded` | Also `load`, `networkidle2` (≤2 connections for 500 ms), `networkidle0` (none for 500 ms)   |
+| `gotoOptions.timeout`   | 30 s               | Max 60 s                                                                                    |
+| `waitForSelector`       | none               | Wait for a CSS selector to appear; max 60 s                                                 |
+| `waitForTimeout`        | none               | Extra wait after load; max 60 s                                                             |
+| `actionTimeout`         | none               | Time for the action itself (screenshot, scrape...); max 5 min; a 422 often means raise this |
 
-**waitUntil values:** `networkidle0` = zero connections for 500ms (best for SPAs). `networkidle2` = at most 2 connections for 500ms (good balance).
-
-### Request filtering (speed optimization)
+### Request filtering
 
 | Parameter              | Description                                                     |
 | ---------------------- | --------------------------------------------------------------- |
 | `rejectResourceTypes`  | Block by type: `image`, `stylesheet`, `font`, `script`, `media` |
 | `rejectRequestPattern` | Block by regex                                                  |
-| `allowResourceTypes`   | Whitelist types                                                 |
-| `allowRequestPattern`  | Whitelist patterns                                              |
+| `allowResourceTypes`   | Allow only these types                                          |
+| `allowRequestPattern`  | Allow only these patterns                                       |
 
-### Auth & headers
+### Auth and headers
 
-| Parameter             | Description                               |
-| --------------------- | ----------------------------------------- |
-| `cookies`             | `[{name, value, domain, path}]`           |
-| `authenticate`        | HTTP basic auth credentials               |
-| `setExtraHTTPHeaders` | Key/value pairs                           |
-| `userAgent`           | Custom UA (does NOT bypass bot detection) |
+| Parameter             | Description                              |
+| --------------------- | ---------------------------------------- |
+| `cookies`             | `[{name, value, domain, path}]`          |
+| `authenticate`        | HTTP basic auth: `{username, password}`  |
+| `setExtraHTTPHeaders` | Key/value pairs                          |
+| `userAgent`           | Custom UA; does not bypass bot detection |
 
-### Content injection
+### Content injection and viewport
 
-| Parameter              | Description                                  |
-| ---------------------- | -------------------------------------------- |
-| `addScriptTag`         | `[{"content": "..."}]` or `[{"url": "..."}]` |
-| `addStyleTag`          | `[{"content": "..."}]` or `[{"url": "..."}]` |
-| `setJavaScriptEnabled` | Disable JS (default: true)                   |
+| Parameter              | Description                                             |
+| ---------------------- | ------------------------------------------------------- |
+| `addScriptTag`         | `[{"content": "..."}]` or `[{"url": "..."}]`            |
+| `addStyleTag`          | `[{"content": "..."}]` or `[{"url": "..."}]`            |
+| `setJavaScriptEnabled` | Disable JS (default `true`)                             |
+| `viewport`             | `{width, height, deviceScaleFactor}`; default 1920x1080 |
 
-### Viewport
+## Limits and billing
 
-Default 1920x1080. Override with `viewport: {width, height, deviceScaleFactor}`.
+| Plan         | Requests      | Browser time                                     |
+| ------------ | ------------- | ------------------------------------------------ |
+| Workers Free | 1 every 10 s  | 10 min/day                                       |
+| Workers Paid | 30 per second | 10 h/month included, then $0.09 per browser hour |
+
+- Over the request rate: HTTP 429, error code 2001, with a `Retry-After` header.
+  Wait that long, then retry.
+- Free plan out of daily browser time: 429 "Browser time limit exceeded for
+  today" until the next UTC day. Retrying won't help.
+- Free plan crawl: 5 jobs per day, 100 pages per crawl.
+- Quick Actions bill browser time only; a request that fails with a
+  `waitForTimeout` error isn't charged. `json` (and crawl's `json` format) also
+  bill Workers AI when they use the default model.

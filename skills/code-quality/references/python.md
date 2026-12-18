@@ -36,16 +36,13 @@ select = [
     "UP",   # pyupgrade
     "B",    # flake8-bugbear
     "SIM",  # flake8-simplify
-    "TCH",  # flake8-type-checking
+    "TC",   # flake8-type-checking
     "RUF",  # ruff-specific rules
 ]
 
 [tool.ruff.lint.isort]
 known-first-party = ["mypackage"]  # replace with actual package name
 ```
-
-For existing projects, start with a smaller passing baseline if the strict rule
-set creates hundreds of unrelated errors. Add stricter rules incrementally.
 
 ### Use Ruff
 
@@ -75,12 +72,8 @@ For new projects, strict mypy is a good default:
 ```toml
 [tool.mypy]
 strict = true
-warn_return_any = true
 warn_unused_configs = true
 ```
-
-For existing projects, adopt strict mode incrementally instead of creating a
-large unrelated error baseline.
 
 ### Pyright
 
@@ -154,8 +147,6 @@ uv run pre-commit run --all-files
 Add a `Makefile` or equivalent project-runner tasks to expose the standard
 command contract. Makefile recipe lines must use tabs, not spaces.
 
-The indented recipe lines below must begin with literal tab characters.
-
 ```makefile
 .PHONY: format lint typecheck test check check\:fix
 
@@ -200,6 +191,5 @@ mypy .
 python -m unittest discover
 ```
 
-Use the current `actions/checkout` and `actions/setup-python` major versions
-when adding GitHub Actions. Run type checkers inside the project environment so
-they can see installed dependencies and stubs.
+Run type checkers inside the project environment so they can see installed
+dependencies and stubs.

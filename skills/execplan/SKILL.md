@@ -1,11 +1,12 @@
 ---
 name: execplan
 description: >-
-  Write a self-contained execution plan (ExecPlan) for complex, multi-step
-  tasks. Use when asked to plan a large feature, significant refactor,
-  multi-hour implementation, or when the user says "write a plan", "create an
-  execplan", "plan this out", "design before building", or needs a structured
-  approach before starting complex work.
+  Write, or resume and execute, a self-contained execution plan (ExecPlan)
+  checked into the repo for complex, multi-step work. Use when asked to plan a
+  large feature, significant refactor, or multi-hour implementation ("write a
+  plan", "create an execplan", "plan this out", "design before building"), or
+  to continue an existing plan file. Skip for small, well-understood changes,
+  and for the harness's own plan mode when the user doesn't want a plan file.
 allowed-tools: Bash, Read, Glob, Grep, Write, Edit
 argument-hint: '[task description or path to existing plan]'
 ---
@@ -26,17 +27,13 @@ For small, well-understood changes, skip the plan and just do the work.
 
 ## File organization
 
-One plan per file. Store all plans in a `plans/` directory at the repo root.
-Name files descriptively: `plans/add-webhook-support.md`,
-`plans/migrate-to-v2-api.md`.
+One plan per file, in `plans/` at the repo root unless the repo already keeps
+plans elsewhere (check AGENTS.md or CLAUDE.md). Name files descriptively:
+`plans/add-webhook-support.md`, `plans/migrate-to-v2-api.md`.
 
-Multiple plans can exist in parallel. Each is independent and self-contained.
-An agent can work on several plans concurrently — pick one up, advance it,
-switch to another. If one plan depends on another, reference it by path
-rather than duplicating its content.
-
-Completed plans stay checked in. They serve as reference for future work and
-provide context for how the codebase reached its current state.
+Plans are independent. If one depends on another, reference it by path rather
+than duplicating its content. Completed plans stay checked in as a record of
+how the codebase reached its current state.
 
 ## Workflow
 
@@ -46,15 +43,33 @@ Read relevant code, docs, configs, tests, and CI before writing anything.
 Understand the current state well enough to explain it to someone who knows
 nothing about the repo.
 
+When resuming an existing plan, read it in full, check Progress against the
+actual repo state, and continue from the first unfinished item.
+
 ### 2. Write the plan
 
 Follow the skeleton below. Start from it and flesh out sections as you
 research. Every section exists for a reason.
 
+Before presenting it, reread it as a fresh agent would: paths exist (or are
+marked as new), commands are runnable, and every milestone has an observable
+check.
+
 ### 3. Review before executing
 
-Present the plan for user review. Do not start implementing until the plan
-is approved.
+If the user asked for a plan to review, or the work is risky or ambiguous,
+present it and wait for approval. Without that approval, the plan is the
+deliverable: stop there, even if nobody is around to answer. If they asked you
+to plan and build, keep going.
+
+If another agent invoked you (a subagent, or a headless `claude -p`,
+`codex exec`, or `agy` run), that agent is the one who approves. When an open
+decision would materially change the approach, or approval is needed and not
+given, stop and make it your final message: numbered questions with options
+and your recommendation, ending with a `QUESTIONS:` block; the invoker answers
+by resuming your thread. Once execution is authorized, record minor calls as
+assumptions in the Decision Log and continue; only when nobody at all can
+answer, continue on stated assumptions and flag them in your result.
 
 ### 4. Execute from the plan
 
@@ -62,20 +77,25 @@ Work through milestones sequentially. At every stopping point:
 
 - Update Progress with what was done and what remains
 - Record surprises and decisions in their sections
-- Commit the updated plan alongside code changes
+- Keep the plan in the same change as the code it describes (include it in
+  any commit you make)
 
 ### 5. Keep it alive
 
 The plan is a living document. When you discover something, change course, or
-finish a milestone, update the plan immediately. A stale plan is dangerous.
+finish a milestone, update the plan immediately. A stale plan misleads the
+next agent that picks it up.
 
 ## Core principles
 
-- **Self-contained**: Include all needed context. A fresh agent with only the
-  plan file must be able to succeed. Do not point to external docs without
-  embedding the relevant content. Repeat assumptions you rely on.
+- **Self-contained**: A fresh agent with only the plan and the repo must be
+  able to succeed. Reference in-repo files by path; embed what lives outside
+  the repo or may disappear (chat decisions, web pages, ticket text). State
+  the assumptions you rely on.
 - **Outcome-focused**: State what someone can do after the change that they
   couldn't before, and how to verify it.
+- **Intent over incidental how**: Explain the why, be concrete about the what,
+  and leave incidental how to the implementer.
 - **Novice-guiding**: Name files by full repo-relative path, define jargon on
   first use, show exact commands with working directory and expected output.
 - **Verifiable**: Every milestone has observable acceptance criteria. Phrase as
@@ -148,13 +168,3 @@ Use the following structure. Omit sections only if genuinely irrelevant.
 
     What was achieved, what remains, lessons learned. Written at major
     milestones and at completion.
-
-## Guardrails
-
-- Do not start implementing before the plan is written and reviewed.
-- Do not leave Progress stale — update it at every stopping point.
-- Do not describe changes abstractly. Describe observable behavior.
-- Do not reference external docs without embedding the relevant content.
-- Do not over-specify implementation details at the expense of clarity about
-  intent and outcomes. Explain the why, be concrete about the what, leave
-  incidental how to the implementer.
