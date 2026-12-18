@@ -35,10 +35,15 @@ the prompt:
   invitation to verify claims against the repo. Separate verified from inferred.
 - That only its final message comes back: it must not finish until everything
   it launched has returned, and while waiting it says only that it is waiting.
+- How to ask: for a decision that would change the approach, stop and end with
+  a `QUESTIONS:` block (numbered, with options and a recommendation); for
+  minor calls, state the assumption and continue.
 - A fixed last line, such as `VERDICT: <one line>` or `DONE`. All three CLIs
-  report success on an interim "I'm checking first..." answer. A missing marker
-  means interim, blocked, or malformed output: read the answer, then resume
-  with "continue and deliver the verdict".
+  report success on an interim "I'm checking first..." answer.
+
+Read the ending before acting. `QUESTIONS:` means answer them in a resume of
+the same thread. No marker means interim, blocked, or malformed output: read
+the answer, then resume with "continue and deliver the verdict".
 
 Sift a reviewer's feedback before acting on it or passing it on.
 
