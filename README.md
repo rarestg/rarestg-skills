@@ -19,6 +19,16 @@ npx skills add rarestg/rarestg-skills --all -g   # everything, for every agent, 
 current project. Keep them current with `npx skills update`, and remove one with
 `npx skills remove <skill>`.
 
+### Codex plugin
+
+To install all skills as one plugin, use a Codex CLI with `codex plugin add`
+(tested with 0.179.0). If your version lacks that command, use `npx skills` above.
+
+```bash
+codex plugin marketplace add rarestg/rarestg-skills --ref main
+codex plugin add rarestg-skills --marketplace rarestg
+```
+
 ## Skills
 
 | Skill                                                                | What it does                                                                                                                              |
