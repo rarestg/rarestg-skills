@@ -1,0 +1,17 @@
+{
+  "roles": {"area": "Area", "work": "Work", "result": "Result"},
+  "states": {"started": "Doing", "unstarted": "Parked", "completed": "Done"},
+  "singleSelect": {
+    "Area": ["Product", "Infrastructure", "Support", "Tooling", "Cross-team"],
+    "Work": ["Build", "Eval", "PR review", "Fix", "Planning", "Investigation", "Incident", "Meeting", "Docs", "Setup"],
+    "Result": ["Approved", "Changes requested", "Answered", "Shipped", "Improved", "Regressed", "Inconclusive", "Decision made"]
+  },
+  "multiSelect": {
+    "Workstream": ["Maintenance", "Research"],
+    "Topic": ["Performance", "Reliability", "Testing"],
+    "Model": ["Baseline model", "Candidate model"],
+    "Harness": ["Simulation", "Replay"],
+    "Eval kind": ["Smoke", "Regression", "Benchmark"],
+    "Org": []
+  }
+}
