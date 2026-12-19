@@ -7,7 +7,9 @@ description: Log work to the configured rlog team in Linear. Use for “rlog”,
 
 If the CLI is missing, see [CLI setup](references/cli.md#setup). If unconfigured, get the workspace slug and team key from the user and run `rlog init`. Check visibility before logging sensitive work.
 
-**Hand off once to a subagent** if available and allowed. Give the writer the task, rationale, result and paths to relevant evidence. The writer follows the steps below directly. For a logging request, write without a preview, verify the saved ticket and return `KEY-N <url>`. For a lookup, stop after the search and report the matches.
+**Hand off once to a subagent** if available and allowed. Give the writer the task, rationale, result and paths to relevant evidence. Give it everything you know, and say which facts you checked yourself and which you are repeating from someone else. The writer checks claims against the evidence and follows the steps below directly. For a logging request, write without a preview, verify the saved ticket and return `KEY-N <url>`. For a lookup, stop after the search and report the matches.
+
+**Give the saved ticket one quick read before you report it.** Run `rlog body KEY-N` and compare it with what you remember. This is a check that the ticket is what you expected, not an audit: the writer does the investigating, so don't reopen evidence or rerun searches yourself. If a claim looks wrong or stronger than what you know, or something you expected is missing, send that discrepancy back to the same writer and let it check and fix the ticket. Tell the user if the ticket changed.
 
 1. **Search first.** Update or append to an open ticket for the same work. Use one ticket per problem or decision someone would look up.
 2. **Size it to the task.** A PR review can be one line, such as “Reviewed `app#42` and approved”, unless comments merit detail. Use the full shape below for an eval, fix or decision.
