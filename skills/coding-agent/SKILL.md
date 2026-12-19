@@ -79,7 +79,7 @@ timeout 1800 <agent command> < "$d/prompt.md" > "$d/turns.jsonl" 2> "$d/err.log"
   (`brew install coreutils`) or `perl -e 'alarm shift; exec @ARGV' 1800 cmd`
   (expiry exit 142). Exit 124 or 142 (the timeout fired) or 143 (the harness killed the call) means the window expired, not that the
   agent failed: the thread and its edits survive, so resume it.
-- Kill anything the agent or you started (dev servers especially) when done.
+- Clean up temporary servers you started once the work is done.
 
 Permissions: the examples use full access because the sandboxed failure is
 silent. Codex in a restricted environment reviews from priors and still
@@ -90,10 +90,14 @@ must catch those signals.
 
 ## Waiting
 
-A review takes 5–30 minutes. Claude's JSON and agy's `json` output stay silent
-until the end; silence is not a hang. Never detach (`nohup`, `setsid`, `&` and then ending the turn): a
-detached process can be reaped and its completion never reported. Don't poll
-or nudge for reassurance; an expired window is not a failure.
+Let delegates work. Rely on completion notifications and let delegates flag
+blockers when messaging is available. Don't poll or ask for updates. Message
+a working delegate only to unblock it, share urgent information, or change
+course. If completion won't wake you, use the longest blocking wait on the
+same task and renew it on expiry.
+
+Claude and agy can stay silent until the final JSON arrives. Keep the process
+tracked. Detaching it with `nohup`, `setsid`, or `&` risks losing the result.
 
 ### If You Are Claude Code
 
@@ -128,7 +132,7 @@ or nudge for reassurance; an expired window is not a failure.
 - Resume only after the process has exited: your `timeout` fired (exit 124),
   or the harness killed it.
 - Each shell call starts fresh: `cd`, variables, and `set` options don't carry
-  over. Waits on your own subagents cap at about 60 seconds; wait again.
+  over.
 
 ## At a Glance
 
@@ -192,7 +196,8 @@ CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=1800000 \
 timeout 1800 claude -p --session-id "$SID" --model opus --effort high \
   --dangerously-skip-permissions --output-format json \
   < "$d/prompt.md" > "$d/out.json" 2> "$d/err.log"
-jq -e '.is_error == false and ((.permission_denials // []) | length == 0)
+jq -e '.is_error == false and (.result | type == "string" and test("\\S"))
+  and ((.permission_denials // []) | length == 0)
   and ((.subagent_stats.killed.system // 0) == 0)' "$d/out.json" > /dev/null \
   && jq -r '.result' "$d/out.json"
 
