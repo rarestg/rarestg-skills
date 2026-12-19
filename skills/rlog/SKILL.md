@@ -7,7 +7,9 @@ description: Log work to the configured rlog team in Linear. Use for “rlog”,
 
 If the CLI is missing, see [CLI setup](references/cli.md#setup). If unconfigured, get the workspace slug and team key from the user and run `rlog init`. Check visibility before logging sensitive work.
 
-**Hand off once to a subagent** if available and allowed. Give the writer the task, rationale, result and paths to relevant evidence. The writer follows the steps below directly. For a logging request, write without a preview, verify the saved ticket and return `KEY-N <url>`. For a lookup, stop after the search and report the matches.
+**Hand off once to a subagent** if available and allowed. Give the writer the task, rationale, result and paths to relevant evidence. Say which facts you checked yourself and which you are repeating from someone else. The writer follows the steps below directly. For a logging request, write without a preview, verify the saved ticket and return `KEY-N <url>`. For a lookup, stop after the search and report the matches.
+
+**Review the ticket yourself before you report it.** When the writer returns, run `rlog body KEY-N` and read all of it. The writer knows only what you handed over, so a wrong or overstated claim in the handoff is copied into the ticket, and the writer's own check cannot catch it. Check every claim against the evidence you have, and rerun a check when a claim rests on memory. Check that verified facts and repeated claims are labeled correctly. Fix problems on the same ticket with a [guarded body replacement](references/cli.md#markdown), then tell the user that you reviewed it and what you changed. Do the same read-through when you write the ticket without a subagent.
 
 1. **Search first.** Update or append to an open ticket for the same work. Use one ticket per problem or decision someone would look up.
 2. **Size it to the task.** A PR review can be one line, such as “Reviewed `app#42` and approved”, unless comments merit detail. Use the full shape below for an eval, fix or decision.
