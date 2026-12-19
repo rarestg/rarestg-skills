@@ -21,8 +21,10 @@ asked for.
    ticket-scoped commit.
 7. Return the outcome packet.
 
-When waiting on a delegated agent, use the longest wait the tool allows rather
-than short polls; renew it if it times out.
+Let delegates flag blockers and rely on completion notifications. Don't
+poll or ask for updates. Message them only to unblock them, share urgent
+information, or change course. If completion won't wake you, use the longest
+blocking wait on the same task and renew it on expiry.
 
 ## Scratchpad
 

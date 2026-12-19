@@ -60,9 +60,10 @@ to spawn the worker and reviewer, and the outcome packet you want back. Pass
 ticket-local context and the directly relevant sources of truth, not unrelated
 tickets or broad program context.
 
-When waiting on a delegated agent, use the longest wait the tool allows rather
-than short polls; a long wait still returns early on completion, and you can
-renew it if it times out.
+Let delegates flag blockers and rely on completion notifications. Don't
+poll or ask for updates. Message them only to unblock them, share urgent
+information, or change course. If completion won't wake you, use the longest
+blocking wait on the same task and renew it on expiry.
 
 ## Outcome packet
 
