@@ -13,7 +13,7 @@
     "lint:python": "ruff check skills skills/rlog/scripts/rlog && ruff format --check skills skills/rlog/scripts/rlog",
     "test": "npm run test:node && npm run test:python && npm run test:repo",
     "test:node": "node --test skills/export-traces-transcript/tests/*.test.mjs",
-    "test:python": "python -m unittest discover -s skills/github-review-workflow/tests -p 'test_*.py' && python -m unittest discover -s skills/rlog/tests -p 'test_*.py'",
+    "test:python": "python -m unittest discover -s skills/archive-chatgpt-web/tests -p 'test_*.py' && python -m unittest discover -s skills/github-review-workflow/tests -p 'test_*.py' && python -m unittest discover -s skills/rlog/tests -p 'test_*.py'",
     "test:repo": "node scripts/validate-skills.mjs",
     "check": "npm run lint && npm test",
     "check:fix": "npm run format && npm run check"

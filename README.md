@@ -34,6 +34,7 @@ codex plugin add rarestg-skills --marketplace rarestg
 | Skill                                                                | What it does                                                                                                                              |
 | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | [agents-md](skills/agents-md/)                                       | Create and maintain a concise AGENTS.md that routes agents to the repo's real sources of truth                                            |
+| [archive-chatgpt-web](skills/archive-chatgpt-web/)                   | Save a ChatGPT web conversation as local Markdown with uploads, generated images, and files grouped by turn                               |
 | [cf-browser](skills/cf-browser/)                                     | Fetch rendered pages, extract data, take screenshots or PDFs, and crawl sites via Cloudflare Browser Run's REST API                       |
 | [code-quality](skills/code-quality/)                                 | Set up or repair formatting, linting, type checking, hooks, and CI checks for projects meant to last                                      |
 | [coding-agent](skills/coding-agent/)                                 | Delegate headless work to Codex (codex exec), Claude Code (claude -p), or Antigravity (agy)                                               |

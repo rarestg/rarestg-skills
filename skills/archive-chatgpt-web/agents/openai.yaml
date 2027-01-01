@@ -1,0 +1,4 @@
+interface:
+  display_name: "Archive ChatGPT Web"
+  short_description: "Save a ChatGPT conversation and its files by turn"
+  default_prompt: "Use $archive-chatgpt-web to save this ChatGPT conversation as a local Markdown transcript with its uploads and generated files grouped by turn."
