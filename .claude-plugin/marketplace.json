@@ -29,7 +29,8 @@
         "./skills/execplan",
         "./skills/github-review-workflow",
         "./skills/export-traces-transcript",
-        "./skills/rlog"
+        "./skills/rlog",
+        "./skills/archive-chatgpt-web"
       ]
     }
   ]
