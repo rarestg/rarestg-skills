@@ -294,11 +294,12 @@ Create a fresh scratch directory with `d=$(mktemp -d)` outside any checkout
 or project tree. Put the goal, constraints, and the smallest useful diff or
 report excerpt in `$d/review.md`. Send only public, synthetic, or explicitly
 approved material; exclude credentials, personal data, and unrelated context.
-For a code review, prefer a disposable snapshot of the diff's committed base.
-Set `review_base` to that commit only if the **entire snapshot** may be shared.
-Include a short index of relevant paths or callers in the brief so the reviewer
-can find them without shell access. Use `review_base=` for an excerpt-only
-review when the snapshot is not appropriate. Never point at the live checkout.
+Leave `review_base` unset for excerpt-only review. For a code review, use a
+disposable snapshot once you've verified that this preset reads a synthetic
+file inside the snapshot and denies a synthetic file outside it on this host
+and CLI version. Then set `review_base` to the diff's base commit only if the
+**entire snapshot** may be shared. Include a short index of relevant paths or
+callers so the reviewer can find them. Never point at the live checkout.
 
 ```bash
 (
@@ -315,6 +316,10 @@ review when the snapshot is not appropriate. Never point at the live checkout.
   read_deny='read_file(*)'
   : > "$d/input.md"
   if [ -n "${review_base:-}" ]; then
+    if [ "$("$limit" 5 agy --version)" != 1.6.7 ]; then
+      printf '%s\n' 'Snapshot mode was tested on agy 1.6.7. Use excerpt-only.' >&2
+      exit 1
+    fi
     base=$(git rev-parse --verify --end-of-options "$review_base^{commit}")
     mkdir "$work/snapshot"
     git archive "$base" > "$d/snapshot.tar"
@@ -365,9 +370,7 @@ EOF
 copy under `snapshot/` so its hooks and rules are not at the workspace root.
 On agy 1.6.7, the settings above blocked reads outside the scratch
 workspace and denied file writes and commands. `allowNonWorkspaceAccess: false`
-alone did **not** block outside reads in `auto` mode. Recheck containment with
-a synthetic file inside and another outside before using a snapshot on a new
-host or version. If you cannot confirm the restriction, use excerpt-only.
+alone did **not** block outside reads in `auto` mode.
 Read the verdict for denials or incomplete work even when `denied_actions` is
 empty. Delete the disposable files after reviewing the result.
 
