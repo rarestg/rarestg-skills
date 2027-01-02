@@ -84,8 +84,8 @@ timeout 1800 <agent command> < "$d/prompt.md" > "$d/turns.jsonl" 2> "$d/err.log"
 Permissions: the examples use full access because the sandboxed failure is
 silent. Codex in a restricted environment reviews from priors and still
 claims "verified"; Claude reports `is_error: false` with tools denied; Antigravity
-soft-denies, exits 0, and notes it only on stderr. Use full access only in a
-trusted repo and environment. If you opt into a sandbox, the success check
+exits 0 with `SUCCESS` after denied or sandboxed actions. Use full access only
+in a trusted repo and environment. If you opt into a sandbox, the success check
 must catch those signals.
 
 ## Waiting
@@ -136,14 +136,14 @@ tracked. Detaching it with `nohup`, `setsid`, or `&` risks losing the result.
 
 ## At a Glance
 
-|              | Codex                        | Claude Code                      | Antigravity                           |
-| ------------ | ---------------------------- | -------------------------------- | ------------------------------------- |
-| Prompt stdin | `codex exec … - < f`         | `claude -p … < f`                | `agy … < f` with **no** `-p`          |
-| Thread ID    | `thread.started`, early      | you mint it before the run       | first `stream-json` line, early       |
-| Resume       | `codex exec … resume "$TID"` | `--resume "$SID"`                | `--conversation "$CID"`               |
-| Full access  | `--yolo`                     | `--dangerously-skip-permissions` | `--dangerously-skip-permissions`      |
-| Success      | `out.md` + clean `err.log`   | `is_error`, `permission_denials` | `status`, stderr soft-deny notices    |
-| Time limit   | wrap in `timeout`            | wrap in `timeout`                | `--print-timeout` (+ outer `timeout`) |
+|              | Codex                        | Claude Code                      | Antigravity                                   |
+| ------------ | ---------------------------- | -------------------------------- | --------------------------------------------- |
+| Prompt stdin | `codex exec … - < f`         | `claude -p … < f`                | `agy … < f`, **no** `-p` (argv: `agy -p '…'`) |
+| Thread ID    | `thread.started`, early      | you mint it before the run       | first `stream-json` line, early               |
+| Resume       | `codex exec … resume "$TID"` | `--resume "$SID"`                | `--conversation "$CID"`                       |
+| Full access  | `--yolo`                     | `--dangerously-skip-permissions` | `--dangerously-skip-permissions`              |
+| Success      | `out.md` + clean `err.log`   | `is_error`, `permission_denials` | exit 0, `status`, `denied_actions`            |
+| Time limit   | wrap in `timeout`            | wrap in `timeout`                | `--print-timeout` (+ outer `timeout`)         |
 
 ## Codex: `codex exec`
 
@@ -228,35 +228,58 @@ jq -e '.is_error == false and (.result | type == "string" and test("\\S"))
 
 ## Antigravity: `agy`
 
-```bash
-timeout 1800 agy --output-format stream-json --dangerously-skip-permissions \
-  < "$d/prompt.md" > "$d/turns.jsonl" 2> "$d/err.log"
-CID=$(head -1 "$d/turns.jsonl" | jq -r '.conversation_id') && echo "CID=$CID" >> "$d/ids"
-jq -e 'select(.event=="result").result.status == "SUCCESS"' "$d/turns.jsonl" > /dev/null \
-  && jq -r 'select(.event=="result").result.response' "$d/turns.jsonl"
-cat "$d/err.log"   # errors and soft-denied actions show up here
+A short prompt goes right after `-p`; a real brief goes on stdin with no `-p`:
 
-# follow-up: rm -f the files, then
-timeout 1800 agy --output-format stream-json --dangerously-skip-permissions \
-  --conversation "$CID" < "$d/next.md" > "$d/turns.jsonl" 2> "$d/err.log"
+```bash
+agy -p 'Which file defines the CLI entry point? Do not edit files.' \
+  --model gemini-helium-high --output-format json   # the answer is in .response
 ```
 
-- Always pass `--dangerously-skip-permissions`. Without it, headless `agy`
-  soft-denies anything that needs approval: the run still exits 0 and reports
-  `SUCCESS`, with the denial noted only on stderr.
-- `-p` takes the prompt as its value: `agy -p --output-format json` exits 2,
-  and `agy -p -` sends a literal "-". Read stdin by leaving `-p` out, or pass
-  `-p="$PROMPT"` (the `=` keeps a prompt that starts with `-` from reading as a
-  flag).
-- Prefer `stream-json`: its first line carries `conversation_id`, so a killed
-  run is resumable. `--output-format json` gives the ID only at the end.
-- Success is `status == "SUCCESS"`, exit 0, and no soft-deny notice on stderr.
-  `SUCCESS` can still be an interim answer; check the done marker.
-- `--print-timeout 25m` ends the run with exit 3, `status: "ERROR"`, and an
-  empty or partial response.
-- Headless uses cached credentials: log in once with interactive `agy`.
-  Without them it exits with `authentication required` rather than hanging.
-- Don't use `--mode plan` for review-only work; it returns an interim plan.
-  Say "do not edit files" in the prompt instead.
-- `--model SLUG` (list them with `agy models`; unknown names fail loudly) and
-  `--effort low|medium|high|xhigh|max`, depending on the model.
+```bash
+M=gemini-helium-high
+timeout 1800 agy --model "$M" --output-format stream-json --dangerously-skip-permissions \
+  < "$d/prompt.md" > "$d/turns.jsonl" 2> "$d/err.log"
+rc=$?; echo "exit=$rc"; cat "$d/err.log" >&2
+CID=$(head -1 "$d/turns.jsonl" | jq -r '.conversation_id // empty')
+[ -n "$CID" ] && echo "CID=$CID M=$M" >> "$d/ids"
+[ "$rc" -eq 0 ] && jq -er 'select(.event == "result").result
+  | select(.status == "SUCCESS" and ((.denied_actions // []) | length == 0))
+  | .response | select(test("\\S"))' "$d/turns.jsonl"
+
+# follow-up: rm -f the files, then the same command, --model included, plus
+# --conversation "$CID" and < "$d/next.md"
+```
+
+- With `-p`, `agy` ignores stdin without a warning, so a diff piped into
+  `agy -p 'review this'` never arrives. `agy -p --model …` exits 2 (it takes
+  `--model` as the prompt), and `agy -p -` sends a literal "-".
+- `stream-json` puts `conversation_id` on its first line, so a killed or timed-out
+  run is resumable. `json` gives the ID only at the end.
+- `SUCCESS` can still be an interim answer or a plan; check the done marker.
+- In the brief, ask for the full answer in the final message, not in an artifact,
+  with plain paths. Otherwise a long report sometimes goes to a file under
+  `~/.gemini` and only a summary comes back, and paths arrive as `file://` links.
+- `agy` loads `AGENTS.md`, `GEMINI.md`, and `.agents/rules/` from the directory it
+  starts in, not `CLAUDE.md`. Start it at the repo root, and name any other rules
+  file in the brief.
+- Omitting `--dangerously-skip-permissions` is not read-only: edits can still land,
+  while sandboxed shell commands can fail (network, writes outside the directory)
+  with `denied_actions` empty. Adding `--sandbox` to full access did not block
+  outside writes.
+- For review-only work, say "do not edit files". `--mode plan` stops at a plan
+  awaiting approval, even with full access, and still reports `SUCCESS`.
+- There is no built-in time limit. `--print-timeout 25m` ends the run with exit 3
+  and `finished_reason: "print_timeout"`; resume it by ID.
+- `--json-schema FILE` (root must be an object) puts the parsed answer in
+  `.structured_output` of the result.
+- `agy models` lists the slugs; pass one with the effort built in, on every call.
+  Without `--model`, even a resume uses the model saved in the user's settings. A
+  different `--effort` on top of the slug is an error.
+- Start with `gemini-helium-high`. On one small review and one two-file change it
+  matched Neon, Hydrogen, and Carbon and finished first; Carbon took 4 to 6
+  minutes. Harder tasks weren't compared.
+- Gemini models share one quota, and Claude and GPT models another, each with a
+  weekly and a five-hour limit. `agy usage` prints what is left.
+- Headless uses cached credentials: `agy login --status` exits 0 when signed in.
+
+Verified on 1.6.7; recheck after upgrades.
